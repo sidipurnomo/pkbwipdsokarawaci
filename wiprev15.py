@@ -40,7 +40,7 @@ GREEN_API_ID_INSTANCE = "710722681804"
 GREEN_API_TOKEN = "1adfea21b7d0429aa3fb6b88463955fbc5ccde8b52234b0792"
 
 WA_SA_MAP = {
-    "SAHRIM022761": "6287774134574",
+    "SAHRIM022761": "6281399211266",
     "MAULAN030509": "6281366664391",
     "BERLIA039884": "6283893470438",
     "MUHAMM086163": "628558825962",
@@ -171,9 +171,9 @@ DAIHATSU_LOGO_PNG = (
 PAGES = [
     {
         "id": "semua_wip",
-        "label": "📊 SEMUA WIP",
-        "title": "Database WIP Aktif (Real-Time Google Sheets)",
-        "subtitle": "Monitoring seluruh unit aktif, galeri foto progress, dan pengaturan cloud.",
+        "label": "SEMUA WIP",
+        "title": "Database WIP",
+        "subtitle": "Monitoring Unit WIP",
     },
     {
         "id": "mobile",
