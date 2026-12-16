@@ -19,9 +19,10 @@ except ImportError:
 # KONFIGURASI CLOUD & API
 # ==========================================
 SPREADSHEET_ID = "1SJCyPYrFiWSH1IPAD1wNpt1Sv-5UT4d3UneFaq-2HSI"
+GDRIVE_FOLDER_ID = ""  # Opsional: isi ID Folder Drive atau kosongkan agar otomatis dibuat
 
 DEFAULT_APPS_SCRIPT_URL = (
-    "https://script.google.com/macros/s/AKfycbzMpkW5TA6A7WH4iwFFY1vp7ZQoTRPmFdbtVBdMTQExCHgDySIEuS66u80BfSNAPnAF/exec"
+    "https://script.google.com/macros/s/AKfycbwkp3-HoPrKTqc6nwfnUU-IltZt93yxHJa-yvVfNF7AnJKxBD5ILFyBdEUcOy0ZF0lQ/exec"
 )
 
 GREEN_API_HOST = "https://7107.api.greenapi.com"
@@ -261,23 +262,29 @@ def hitung_progress(kategori, status):
 
 def post_to_apps_script(payload, timeout=45):
     base_url = get_apps_script_url()
-    sheet_tab = str(st.session_state.get("selected_sheet_tab", "DATABASE")).strip()
-    if sheet_tab and "sheetName" not in payload:
-        payload["sheetName"] = sheet_tab
+    if not base_url or "/exec" not in base_url:
+        return False, "URL Apps Script tidak valid (wajib berakhiran /exec).", None
 
-    action_name = payload.get("action", "")
-    query_params = {}
-    if action_name:
-        query_params["action"] = str(action_name)
-    if sheet_tab:
-        query_params["sheet"] = sheet_tab
-    target_url = f"{base_url}?{urllib.parse.urlencode(query_params)}" if query_params else base_url
+    sheet_tab = str(st.session_state.get("selected_sheet_tab", "DATABASE")).strip()
+    payload_kirim = dict(payload)
+    payload_kirim.setdefault("sheetName", sheet_tab)
+    payload_kirim.setdefault("spreadsheetId", SPREADSHEET_ID)
+    if GDRIVE_FOLDER_ID:
+        payload_kirim.setdefault("folderId", GDRIVE_FOLDER_ID)
+
+    query_params = {
+        "action": str(payload_kirim.get("action", "")),
+        "sheet": sheet_tab,
+        "spreadsheetId": SPREADSHEET_ID,
+    }
+    target_url = f"{base_url}?{urllib.parse.urlencode(query_params)}"
 
     try:
-        # Kirim payload sebagai JSON terenkapsulasi parameter url agar aman dari pembatasan postData Google
+        # Kirim sebagai raw JSON text/plain agar kompatibel dengan e.postData.contents dan aman dari redirect 302 Google
         res = requests.post(
             target_url,
-            data={"payload": json.dumps(payload)},
+            data=json.dumps(payload_kirim).encode("utf-8"),
+            headers={"Content-Type": "text/plain;charset=utf-8"},
             timeout=timeout,
             allow_redirects=True
         )
@@ -288,7 +295,7 @@ def post_to_apps_script(payload, timeout=45):
         detail = extract_html_error_detail(res.text)
         return (
             False,
-            f"Akses POST ditolak ({detail}). Pastikan fungsi 'tesAutorisasiDanFolder' sudah di-Run di Apps Script & di-Deploy ulang sebagai 'New version' dengan akses 'Anyone'.",
+            f"Akses POST ditolak ({detail}). Pastikan fungsi 'tesAutorisasiDanFolder' sudah dijalankan di Apps Script & di-Deploy ulang sebagai 'New version' dengan akses 'Anyone'.",
             None
         )
 
@@ -334,6 +341,8 @@ def _fuzzy_map_column(key):
         return "Foto PKB"
     if "keterangan" in key or "catatan" in key or "keluhan" in key:
         return "Keterangan Lanjutan"
+    if "dokumen" in key:
+        return "Kelengkapan Dokumen Asuransi"
     return None
 
 def normalize_columns(df):
@@ -445,9 +454,11 @@ def load_data(script_url, sheet_tab="DATABASE"):
         "raw_preview": ""
     }
     try:
-        params = {"action": "get_data"}
-        if sheet_tab:
-            params["sheet"] = sheet_tab
+        params = {
+            "action": "get_data",
+            "spreadsheetId": SPREADSHEET_ID,
+            "sheet": sheet_tab or "DATABASE"
+        }
         res = requests.get(f"{script_url}?{urllib.parse.urlencode(params)}", timeout=15, allow_redirects=True)
         diag["raw_preview"] = res.text[:500]
 
@@ -618,7 +629,7 @@ def upload_foto_cloud(img_file):
         if file_url:
             return file_url
 
-    st.error(f"Upload GDrive Gagal: {msg}")
+    st.error(f"Upload Google Drive Gagal: {msg}")
     return None
 
 def resolve_sa_wa(nama_sa, kategori):
@@ -1057,12 +1068,12 @@ if menu_pilihan == "📊 SEMUA WIP":
                 load_data.clear()
                 st.rerun()
         with c_diag2:
-            if st.button("🧪 Uji Koneksi POST (doPost)", use_container_width=True):
+            if st.button("🧪 Uji Koneksi Sheet & Drive (doPost)", use_container_width=True):
                 ok_ping, ping_msg, ping_data = post_to_apps_script({"action": "ping"}, timeout=15)
                 if ok_ping:
-                    st.success(f"Koneksi POST Berhasil! Respons: {ping_data}")
+                    st.success(f"Koneksi Sheet & Drive Berhasil! Respons: {ping_data}")
                 else:
-                    st.error(f"Koneksi POST Gagal: {ping_msg}")
+                    st.error(f"Koneksi Gagal: {ping_msg}")
 
 elif menu_pilihan == "📱 TAMPILAN MOBILE":
     st.markdown("#### Menu Update Mobile (WIP)")
