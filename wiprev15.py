@@ -67,6 +67,8 @@ STANDARD_COLUMNS = [
     "Status SPK Asuransi",
     "Status Pembayaran OR",
     "Kelengkapan Dokumen Asuransi",
+    "No Telp Customer",
+    "Jenis Tamu",
 ]
 
 COLUMN_ALIASES = {
@@ -94,6 +96,22 @@ COLUMN_ALIASES = {
     "nama pelanggan": "Nama Customer",
     "pelanggan": "Nama Customer",
     "pemilik": "Nama Customer",
+    "no telp customer": "No Telp Customer",
+    "no telp": "No Telp Customer",
+    "nomor telepon": "No Telp Customer",
+    "no telepon": "No Telp Customer",
+    "telepon": "No Telp Customer",
+    "telp": "No Telp Customer",
+    "no hp": "No Telp Customer",
+    "hp": "No Telp Customer",
+    "no wa": "No Telp Customer",
+    "whatsapp": "No Telp Customer",
+    "kontak": "No Telp Customer",
+    "jenis tamu": "Jenis Tamu",
+    "tipe tamu": "Jenis Tamu",
+    "kategori tamu": "Jenis Tamu",
+    "keperluan tamu": "Jenis Tamu",
+    "jenis kunjungan": "Jenis Tamu",
     "kategori": "Kategori",
     "kategori pekerjaan": "Kategori",
     "jenis pekerjaan": "Kategori",
@@ -150,6 +168,59 @@ DAIHATSU_LOGO_PNG = (
     "daihatsu-logo-png_seeklogo-38135.png"
 )
 
+PAGES = [
+    {
+        "id": "semua_wip",
+        "label": "📊 SEMUA WIP",
+        "title": "Database WIP Aktif (Real-Time Google Sheets)",
+        "subtitle": "Monitoring seluruh unit aktif, galeri foto progress, dan pengaturan cloud.",
+    },
+    {
+        "id": "mobile",
+        "label": "📱 TAMPILAN MOBILE",
+        "title": "Update Cepat Progress (Mode Mobile)",
+        "subtitle": "Pilih atau cari nomor polisi untuk memperbarui status pekerjaan dari perangkat mobile.",
+    },
+    {
+        "id": "antrean_gr",
+        "label": "🛠️ ANTREAN GR",
+        "title": "Daftar Antrean General Repair (GR)",
+        "subtitle": "Monitoring seluruh unit General Repair yang sedang dalam proses pengerjaan.",
+    },
+    {
+        "id": "update_gr",
+        "label": "📝 UPDATE GR",
+        "title": "Update Progress General Repair (GR)",
+        "subtitle": "Perbarui status pekerjaan, catatan teknisi, dan foto progress unit GR.",
+    },
+    {
+        "id": "antrean_br",
+        "label": "🔨 ANTREAN BR",
+        "title": "Daftar Antrean Body Repair (BR)",
+        "subtitle": "Monitoring seluruh unit Body Repair yang sedang dalam tahap perbaikan bodi & cat.",
+    },
+    {
+        "id": "update_br",
+        "label": "📝 UPDATE BR",
+        "title": "Update Progress Body Repair (BR)",
+        "subtitle": "Perbarui tahapan Body Repair beserta foto progress wajib dan status asuransi.",
+    },
+    {
+        "id": "riwayat_selesai",
+        "label": "✅ RIWAYAT SELESAI",
+        "title": "Riwayat Kendaraan Selesai",
+        "subtitle": "Arsip unit kendaraan yang telah menyelesaikan seluruh tahapan pekerjaan.",
+    },
+    {
+        "id": "tambah_tamu",
+        "label": "➕ TAMBAH MOBIL TAMU",
+        "title": "Input Kendaraan Tamu / Manual",
+        "subtitle": "Pencatatan unit tamu GR, BR, Tamu, atau keperluan lainnya secara manual.",
+    },
+]
+
+PAGE_MAP = {p["id"]: p for p in PAGES}
+
 
 # ==========================================
 # 2. INISIALISASI HALAMAN & SESSION STATE
@@ -169,6 +240,16 @@ def _get_secret_or_default(key_name, default_val):
         return str(default_val).strip()
 
 
+def _get_initial_page():
+    try:
+        qp = str(st.query_params.get("page", "")).strip()
+        if qp in PAGE_MAP:
+            return qp
+    except Exception:
+        pass
+    return "semua_wip"
+
+
 SESSION_DEFAULTS = {
     "apps_script_url": _get_secret_or_default("APPS_SCRIPT_URL", DEFAULT_APPS_SCRIPT_URL),
     "cloudinary_cloud_name": _get_secret_or_default("CLOUDINARY_CLOUD_NAME", DEFAULT_CLOUDINARY_CLOUD_NAME),
@@ -179,12 +260,27 @@ SESSION_DEFAULTS = {
     "selected_sheet_tab": "DATABASE",
     "logged_in": False,
     "last_activity": time.time(),
-    "last_menu": None,
+    "active_page": _get_initial_page(),
 }
 
 for _k, _v in SESSION_DEFAULTS.items():
     if _k not in st.session_state:
         st.session_state[_k] = _v
+
+if st.session_state.get("active_page") not in PAGE_MAP:
+    st.session_state["active_page"] = "semua_wip"
+
+
+def navigate_to(page_id):
+    if page_id not in PAGE_MAP:
+        page_id = "semua_wip"
+    st.session_state["active_page"] = page_id
+    st.session_state["last_activity"] = time.time()
+    try:
+        st.query_params["page"] = page_id
+    except Exception:
+        pass
+    st.rerun()
 
 
 def get_apps_script_url():
@@ -209,30 +305,23 @@ st.markdown(
     <style>
         .stApp { background-color: #f7fdf7 !important; }
         div.stButton > button, div.stDownloadButton > button {
-            border-radius: 8px;
+            border-radius: 10px;
             border: 1px solid #4caf50;
-            background-color: transparent;
-            color: #2e7d32;
-            font-weight: bold;
+            background-color: #ffffff;
+            color: #1b5e20;
+            font-weight: 700;
+            transition: all 0.15s ease-in-out;
         }
         div.stButton > button:hover, div.stDownloadButton > button:hover {
             background-color: #4caf50;
             color: white;
+            border-color: #2e7d32;
         }
-        div[role="radiogroup"] > label {
-            background-color: #f1f8e9 !important;
-            color: #1b5e20 !important;
-            padding: 10px 5px !important;
-            border-radius: 10px;
-            margin-bottom: 8px;
-            border: 1px solid #dcedc8;
-            border-bottom: 5px solid #aed581;
-        }
-        div[role="radiogroup"] > label span[data-baseweb="radio"] { display: none; }
-        div[role="radiogroup"] > label [data-testid="stMarkdownContainer"] p {
-            font-size: 14px !important;
-            font-weight: 800 !important;
-            margin: 0 !important;
+        div.stButton > button[kind="primary"] {
+            background-color: #2e7d32 !important;
+            color: #ffffff !important;
+            border: 1px solid #1b5e20 !important;
+            box-shadow: 0 2px 6px rgba(46, 125, 50, 0.25);
         }
         div[data-testid="metric-container"] {
             background: radial-gradient(circle at top left, #ffffff, #e8f5e9) !important;
@@ -248,6 +337,23 @@ st.markdown(
             display: flex;
             justify-content: center;
             align-items: center;
+        }
+        .page-banner {
+            background: linear-gradient(135deg, #e8f5e9 0%, #f1f8e9 100%);
+            border-left: 6px solid #2e7d32;
+            border-radius: 12px;
+            padding: 14px 18px;
+            margin-bottom: 16px;
+        }
+        .page-banner h3 {
+            margin: 0 0 4px 0;
+            color: #1b5e20;
+            font-size: 20px;
+        }
+        .page-banner p {
+            margin: 0;
+            color: #33691e;
+            font-size: 13px;
         }
     </style>
     """,
@@ -428,6 +534,10 @@ def _fuzzy_map_column(key):
         return "No PKB"
     if "polisi" in key or "nopol" in key or "plat" in key:
         return "No Polisi"
+    if "telp" in key or "telepon" in key or re.search(r"\b(hp|wa)\b", key) or "whatsapp" in key:
+        return "No Telp Customer"
+    if "jenis tamu" in key or "tipe tamu" in key or "kunjungan" in key:
+        return "Jenis Tamu"
     if "customer" in key or "cust" in key or "pelanggan" in key or "pemilik" in key:
         return "Nama Customer"
     if "tipe" in key or "type" in key or "kendaraan" in key or "model" in key:
@@ -581,7 +691,6 @@ def post_to_apps_script(payload, timeout=30):
     payload_kirim.setdefault("sheet", sheet_tab)
     payload_kirim.setdefault("spreadsheetId", SPREADSHEET_ID)
 
-    # Guard defensif: mencegah error `.length` pada Apps Script jika membaca properti array lama
     for array_key in ("photos", "files", "images", "values", "rows"):
         if payload_kirim.get(array_key) is None:
             payload_kirim[array_key] = []
@@ -956,6 +1065,8 @@ def send_auto_wa(
     status_or="-",
     dok="-",
     no_pkb="-",
+    no_telp="-",
+    jenis_tamu="-",
 ):
     target_wa = resolve_sa_wa(nama_sa, kategori)
     if status == "Menunggu Part":
@@ -977,6 +1088,8 @@ def send_auto_wa(
         f"Status: *{status}*\n"
         f"Catatan: {catatan}"
     )
+    if jenis_tamu != "-" or no_telp != "-":
+        pesan += f"\nJenis Tamu: {jenis_tamu}\nNo Telp Customer: {no_telp}"
     if spk != "-" or status_or != "-" or dok != "-":
         pesan += f"\n\n*Data Asuransi:*\nSPK: {spk}\nBayar OR: {status_or}\nDokumen: {dok}"
 
@@ -1135,37 +1248,32 @@ if not st.session_state["logged_in"]:
 
 
 # ==========================================
-# 8. SIDEBAR MENU NAVIGASI
+# 8. SIDEBAR MENU NAVIGASI HALAMAN TERSENDIRI
 # ==========================================
+active_page = st.session_state.get("active_page", "semua_wip")
+
 with st.sidebar:
     logo_html = (
         f"<div style='text-align:center;'>"
-        f"<img src='{DAIHATSU_LOGO_PNG}' style='width:120px;'></div>"
+        f"<img src='{DAIHATSU_LOGO_PNG}' style='width:110px;'></div>"
     )
     st.markdown(logo_html, unsafe_allow_html=True)
     st.markdown(
-        "<h3 style='text-align:center;color:#2e7d32;'>Astra Daihatsu<br>Karawaci</h3>",
+        "<h3 style='text-align:center;color:#2e7d32;margin-bottom:8px;'>Astra Daihatsu<br>Karawaci</h3>",
         unsafe_allow_html=True,
     )
+    st.caption("Pilih Halaman Menu:")
 
-    menu_pilihan = st.radio(
-        "Pilih Halaman:",
-        [
-            "📊 SEMUA WIP",
-            "📱 TAMPILAN MOBILE",
-            "🛠️ ANTREAN GR",
-            "📝 UPDATE GR",
-            "🔨 ANTREAN BR",
-            "📝 UPDATE BR",
-            "✅ RIWAYAT SELESAI",
-            "➕ TAMBAH MOBIL TAMU",
-        ],
-        label_visibility="collapsed",
-    )
-
-    if menu_pilihan != st.session_state["last_menu"]:
-        st.session_state["last_activity"] = time.time()
-        st.session_state["last_menu"] = menu_pilihan
+    for p in PAGES:
+        is_current = p["id"] == active_page
+        if st.button(
+            p["label"],
+            key=f"side_nav_{p['id']}",
+            use_container_width=True,
+            type="primary" if is_current else "secondary",
+        ):
+            if not is_current:
+                navigate_to(p["id"])
 
     st.markdown("---")
     if st.button("🔄 REFRESH DATA DARI CLOUD", use_container_width=True):
@@ -1178,13 +1286,60 @@ with st.sidebar:
 
 
 # ==========================================
-# 9. HEADER DASHBOARD & RINGKASAN METRIK
+# 9. MEMUAT DATA CLOUD & HEADER HALAMAN AKTIF
 # ==========================================
 df, diag_info = load_data(
     get_apps_script_url(),
     st.session_state.get("selected_sheet_tab", "DATABASE"),
 )
 st.session_state["df_data"] = df
+
+if not df.empty:
+    status_series = df["Status Pekerjaan"].astype(str).str.strip().str.lower()
+    is_done = status_series.isin(["selesai", "done", "closed"])
+    df_wip = df[~is_done].copy()
+    df_selesai = df[is_done].copy()
+else:
+    df_wip = df.copy()
+    df_selesai = pd.DataFrame(columns=STANDARD_COLUMNS)
+
+current_page_meta = PAGE_MAP.get(active_page, PAGES[0])
+
+top_col1, top_col2 = st.columns([3, 1])
+with top_col1:
+    dash_title = (
+        f"<h3 style='display:flex;align-items:center;color:#1b5e20;margin-bottom:4px;'>"
+        f"<img src='{DAIHATSU_LOGO_PNG}' style='height:30px;margin-right:12px;'>"
+        f"PKB WIP DSO KARAWACI — {current_page_meta['label']}</h3>"
+    )
+    st.markdown(dash_title, unsafe_allow_html=True)
+with top_col2:
+    if active_page != "semua_wip":
+        if st.button("⬅️ Kembali ke Semua WIP", use_container_width=True):
+            navigate_to("semua_wip")
+
+# Menu navigasi cepat (memudahkan pindah halaman dari layar mobile maupun desktop)
+with st.expander("🧭 Navigasi Halaman Menu", expanded=False):
+    nav_cols = st.columns(4)
+    for idx_p, p in enumerate(PAGES):
+        with nav_cols[idx_p % 4]:
+            is_cur = p["id"] == active_page
+            if st.button(
+                p["label"],
+                key=f"top_nav_{p['id']}",
+                use_container_width=True,
+                type="primary" if is_cur else "secondary",
+            ):
+                if not is_cur:
+                    navigate_to(p["id"])
+
+st.markdown(
+    f"<div class='page-banner'>"
+    f"<h3>{current_page_meta['title']}</h3>"
+    f"<p>{current_page_meta['subtitle']}</p>"
+    f"</div>",
+    unsafe_allow_html=True,
+)
 
 if "notif_sukses" in st.session_state:
     st.success(st.session_state["notif_sukses"])
@@ -1196,38 +1351,6 @@ if "wa_errors" in st.session_state:
         + "\n".join(st.session_state["wa_errors"])
     )
     del st.session_state["wa_errors"]
-
-dash_title = (
-    f"<h3 style='display:flex;align-items:center;color:#1b5e20;'>"
-    f"<img src='{DAIHATSU_LOGO_PNG}' style='height:30px;margin-right:15px;'>"
-    f"Live Service Dashboard</h3>"
-)
-st.markdown(dash_title, unsafe_allow_html=True)
-
-if not df.empty:
-    status_series = df["Status Pekerjaan"].astype(str).str.strip().str.lower()
-    is_done = status_series.isin(["selesai", "done", "closed"])
-    df_wip = df[~is_done].copy()
-    df_selesai = df[is_done].copy()
-else:
-    df_wip = df.copy()
-    df_selesai = pd.DataFrame(columns=STANDARD_COLUMNS)
-
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Total Unit WIP", f"{len(df_wip)} Unit")
-if not df_wip.empty:
-    gr_count = int((df_wip["Kategori"] == "General Repair").sum())
-    br_count = int((df_wip["Kategori"] == "Body Repair").sum())
-else:
-    gr_count, br_count = 0, 0
-m2.metric("Antrean GR", f"{gr_count} Unit")
-m3.metric("Antrean BR", f"{br_count} Unit")
-m4.metric("Unit Selesai", f"{len(df_selesai)} Unit")
-
-st.markdown(
-    "<hr style='border:1px solid #dcedc8;margin:10px 0 20px 0;'>",
-    unsafe_allow_html=True,
-)
 
 
 # ==========================================
@@ -1440,15 +1563,29 @@ def render_update_form(kategori_filter):
 
 
 # ==========================================
-# 11. RENDER HALAMAN SESUAI MENU
+# 11. RENDER HALAMAN TERSENDIRI SESUAI MENU
 # ==========================================
-if menu_pilihan == "📊 SEMUA WIP":
-    st.markdown("#### Database WIP Aktif (Real-Time Google Sheets)")
+if active_page == "semua_wip":
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total Unit WIP", f"{len(df_wip)} Unit")
+    if not df_wip.empty:
+        gr_count = int((df_wip["Kategori"] == "General Repair").sum())
+        br_count = int((df_wip["Kategori"] == "Body Repair").sum())
+    else:
+        gr_count, br_count = 0, 0
+    m2.metric("Antrean GR", f"{gr_count} Unit")
+    m3.metric("Antrean BR", f"{br_count} Unit")
+    m4.metric("Unit Selesai", f"{len(df_selesai)} Unit")
+
+    st.markdown(
+        "<hr style='border:1px solid #dcedc8;margin:12px 0 18px 0;'>",
+        unsafe_allow_html=True,
+    )
 
     if not df.empty and df_wip.empty and not df_selesai.empty:
         st.info(
             f"Semua {len(df_selesai)} unit di sheet berstatus 'Selesai'. "
-            "Buka menu **✅ RIWAYAT SELESAI** untuk melihatnya."
+            "Buka halaman **✅ RIWAYAT SELESAI** untuk melihatnya."
         )
 
     f1, f2, f3 = st.columns([2, 1, 1])
@@ -1485,7 +1622,6 @@ if menu_pilihan == "📊 SEMUA WIP":
         if f_sa != "Semua":
             df_disp = df_disp[df_disp["Nama SA"] == f_sa]
 
-    # Tambahkan kolom thumbnail preview foto langsung di tabel
     df_table = df_disp.copy()
     if not df_table.empty and "Foto PKB" in df_table.columns:
         def _first_thumb(val):
@@ -1663,8 +1799,7 @@ if menu_pilihan == "📊 SEMUA WIP":
                 else:
                     st.error(f"Koneksi Google Sheets Gagal: {ping_msg}")
 
-elif menu_pilihan == "📱 TAMPILAN MOBILE":
-    st.markdown("#### Menu Update Mobile (WIP)")
+elif active_page == "mobile":
     if df_wip.empty:
         st.warning("Tidak ada data WIP aktif.")
     else:
@@ -1676,13 +1811,20 @@ elif menu_pilihan == "📱 TAMPILAN MOBILE":
             n_man = st.text_input("Ketik No Polisi", key="mob_man").strip().upper()
         execute_form_logic(n_list if n_list else n_man)
 
-elif menu_pilihan == "🛠️ ANTREAN GR":
-    st.markdown("#### Daftar Antrean General Repair (GR)")
+elif active_page == "antrean_gr":
     df_gr = (
         df_wip[df_wip["Kategori"] == "General Repair"]
         if not df_wip.empty
         else pd.DataFrame(columns=STANDARD_COLUMNS)
     )
+    g1, g2 = st.columns([3, 1])
+    with g1:
+        st.metric("Total Antrean General Repair (GR)", f"{len(df_gr)} Unit")
+    with g2:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("📝 Buka Halaman Update GR", use_container_width=True, type="primary"):
+            navigate_to("update_gr")
+
     st.dataframe(
         df_gr.style.map(
             style_umur_pkb,
@@ -1693,16 +1835,23 @@ elif menu_pilihan == "🛠️ ANTREAN GR":
         column_config=get_col_configs(df_gr),
     )
 
-elif menu_pilihan == "📝 UPDATE GR":
+elif active_page == "update_gr":
     render_update_form("General Repair")
 
-elif menu_pilihan == "🔨 ANTREAN BR":
-    st.markdown("#### Daftar Antrean Body Repair (BR)")
+elif active_page == "antrean_br":
     df_br = (
         df_wip[df_wip["Kategori"] == "Body Repair"]
         if not df_wip.empty
         else pd.DataFrame(columns=STANDARD_COLUMNS)
     )
+    b1, b2 = st.columns([3, 1])
+    with b1:
+        st.metric("Total Antrean Body Repair (BR)", f"{len(df_br)} Unit")
+    with b2:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("📝 Buka Halaman Update BR", use_container_width=True, type="primary"):
+            navigate_to("update_br")
+
     st.dataframe(
         df_br.style.map(
             style_umur_pkb,
@@ -1713,11 +1862,11 @@ elif menu_pilihan == "🔨 ANTREAN BR":
         column_config=get_col_configs(df_br),
     )
 
-elif menu_pilihan == "📝 UPDATE BR":
+elif active_page == "update_br":
     render_update_form("Body Repair")
 
-elif menu_pilihan == "✅ RIWAYAT SELESAI":
-    st.markdown("#### Riwayat Kendaraan Selesai")
+elif active_page == "riwayat_selesai":
+    st.metric("Total Unit Selesai", f"{len(df_selesai)} Unit")
     st.dataframe(
         df_selesai.style.map(
             style_umur_pkb,
@@ -1728,8 +1877,7 @@ elif menu_pilihan == "✅ RIWAYAT SELESAI":
         column_config=get_col_configs(df_selesai),
     )
 
-elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
-    st.markdown("#### Input Kendaraan Tamu / Manual")
+elif active_page == "tambah_tamu":
     with st.form("form_input_tamu", clear_on_submit=False):
         c1, c2 = st.columns(2)
         with c1:
@@ -1742,13 +1890,30 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
             nama_cust_baru = (
                 st.text_input("Nama Customer", value="TAMU / NON-PKB").strip().upper()
             )
+            no_telp_baru = st.text_input(
+                "No Telp / WhatsApp Customer",
+                placeholder="contoh: 081234567890",
+            ).strip()
             tipe_baru = st.text_input("Tipe Kendaraan *").strip()
             warna_baru = st.text_input("Warna Kendaraan").strip()
         with c2:
-            opsi_sa = list(WA_SA_MAP.keys()) + ["LAINNYA (Ketik Manual)"]
-            pilihan_sa = st.selectbox("Pilih SA *", opsi_sa)
+            jenis_tamu_pilihan = st.selectbox(
+                "Jenis Tamu *",
+                ["GR", "BR", "Tamu", "Lainnya"],
+            )
+            jenis_tamu_lainnya = st.text_input(
+                "Keterangan Jenis Tamu (Jika pilih Lainnya)",
+                placeholder="contoh: Klaim Asuransi / Cek Fisik / Ambil Part",
+            ).strip()
+            opsi_sa = ["- (Tidak Ada / Opsional)"] + list(WA_SA_MAP.keys()) + ["LAINNYA (Ketik Manual)"]
+            pilihan_sa = st.selectbox("Pilih SA (Opsional)", opsi_sa)
             sa_manual = st.text_input("Nama SA Manual (Jika pilih LAINNYA)").strip().upper()
-            kategori_baru = st.selectbox("Kategori Pekerjaan", ["General Repair", "Body Repair"])
+            default_kat_idx = 1 if jenis_tamu_pilihan == "BR" else 0
+            kategori_baru = st.selectbox(
+                "Kategori Pekerjaan",
+                ["General Repair", "Body Repair"],
+                index=default_kat_idx,
+            )
             catatan_baru = st.text_area("Keterangan Awal / Keluhan").strip()
             foto_barus = st.file_uploader(
                 "Upload Foto Kendaraan (Wajib untuk Body Repair)",
@@ -1757,9 +1922,23 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
             )
 
         if st.form_submit_button("💾 SIMPAN DATA KENDARAAN", use_container_width=True):
-            nama_sa_final = sa_manual if pilihan_sa == "LAINNYA (Ketik Manual)" else pilihan_sa
-            if not nopol_baru or not tipe_baru or not nama_sa_final:
-                st.error("No Polisi, Tipe Kendaraan, dan Nama SA wajib diisi!")
+            if pilihan_sa == "- (Tidak Ada / Opsional)":
+                nama_sa_final = "-"
+            elif pilihan_sa == "LAINNYA (Ketik Manual)":
+                nama_sa_final = sa_manual if sa_manual else "-"
+            else:
+                nama_sa_final = pilihan_sa
+
+            if jenis_tamu_pilihan == "Lainnya" and jenis_tamu_lainnya:
+                jenis_tamu_final = f"Lainnya ({jenis_tamu_lainnya})"
+            else:
+                jenis_tamu_final = jenis_tamu_pilihan
+
+            no_telp_clean = re.sub(r"[^0-9+]", "", no_telp_baru)
+            no_telp_final = no_telp_clean if no_telp_clean else "-"
+
+            if not nopol_baru or not tipe_baru:
+                st.error("No Polisi dan Tipe Kendaraan wajib diisi!")
             elif kategori_baru == "Body Repair" and not foto_barus:
                 st.error("❌ Pekerjaan Body Repair WAJIB melampirkan foto awal/progress!")
             else:
@@ -1792,6 +1971,8 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                         "Tipe Kendaraan": gab_tipe,
                         "No Polisi": nopol_baru,
                         "Nama Customer": nama_cust_baru or "TAMU / NON-PKB",
+                        "No Telp Customer": no_telp_final,
+                        "Jenis Tamu": jenis_tamu_final,
                         "Kategori": kategori_baru,
                         "Status Pekerjaan": status_awal,
                         "Nama SA": nama_sa_final,
@@ -1814,11 +1995,14 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                             nama_sa_final,
                             link_fotos,
                             no_pkb=pkb_final,
+                            no_telp=no_telp_final,
+                            jenis_tamu=jenis_tamu_final,
                         )
                         if wa_err:
                             st.session_state["wa_errors"] = wa_err
+                        info_sa = f" & notifikasi dikirim ke SA {nama_sa_final}" if nama_sa_final != "-" else ""
                         st.session_state["notif_sukses"] = (
-                            f"Kendaraan {nopol_baru} tersimpan ke database & notifikasi dikirim ke SA {nama_sa_final}!"
+                            f"Kendaraan {nopol_baru} ({jenis_tamu_final}) tersimpan ke database{info_sa}!"
                         )
                         st.rerun()
                     else:
@@ -1834,6 +2018,8 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
     kolom_tampil = [
         "No Polisi",
         "Nama Customer",
+        "No Telp Customer",
+        "Jenis Tamu",
         "Tipe Kendaraan",
         "Nama SA",
         "Kategori",
