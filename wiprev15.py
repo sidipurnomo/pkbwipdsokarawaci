@@ -25,10 +25,10 @@ DEFAULT_APPS_SCRIPT_URL = (
 )
 
 # Isi kredensial Cloudinary Anda di bawah ini atau atur langsung di menu Diagnostik Aplikasi
-DEFAULT_CLOUDINARY_CLOUD_NAME = ""      # Contoh: "dso-karawaci"
-DEFAULT_CLOUDINARY_UPLOAD_PRESET = ""   # Contoh: "pkb_unsigned" (wajib jika tanpa API Key/Secret)
-DEFAULT_CLOUDINARY_API_KEY = ""         # Opsional jika memakai Unsigned Upload Preset
-DEFAULT_CLOUDINARY_API_SECRET = ""      # Opsional jika memakai Unsigned Upload Preset
+DEFAULT_CLOUDINARY_CLOUD_NAME = "ko4njijx"      # Contoh: "dso-karawaci"
+DEFAULT_CLOUDINARY_UPLOAD_PRESET = "xyok4boe"   # Contoh: "pkb_unsigned" (wajib jika tanpa API Key/Secret)
+DEFAULT_CLOUDINARY_API_KEY = "191483229228329"         # Opsional jika memakai Unsigned Upload Preset
+DEFAULT_CLOUDINARY_API_SECRET = "wwoU8Ce2qArtVYaaKxw302aqkBY"      # Opsional jika memakai Unsigned Upload Preset
 DEFAULT_CLOUDINARY_FOLDER = "PKB_WIP_DSO_KARAWACI"
 
 GREEN_API_HOST = "https://7107.api.greenapi.com"
