@@ -4,7 +4,7 @@ import time
 import re
 import requests
 import io
-import base64
+import hashlib
 import json
 import urllib.parse
 from datetime import datetime
@@ -16,14 +16,20 @@ except ImportError:
     PIL_AVAILABLE = False
 
 # ==========================================
-# KONFIGURASI CLOUD & API
+# KONFIGURASI CLOUD, CLOUDINARY & API
 # ==========================================
 SPREADSHEET_ID = "1SJCyPYrFiWSH1IPAD1wNpt1Sv-5UT4d3UneFaq-2HSI"
-GDRIVE_FOLDER_ID = ""  # Opsional: isi ID Folder Drive atau kosongkan agar otomatis dibuat
 
 DEFAULT_APPS_SCRIPT_URL = (
     "https://script.google.com/macros/s/AKfycbwkp3-HoPrKTqc6nwfnUU-IltZt93yxHJa-yvVfNF7AnJKxBD5ILFyBdEUcOy0ZF0lQ/exec"
 )
+
+# Isi kredensial Cloudinary Anda di bawah ini atau atur langsung di menu Diagnostik Aplikasi
+DEFAULT_CLOUDINARY_CLOUD_NAME = ""      # Contoh: "dso-karawaci"
+DEFAULT_CLOUDINARY_UPLOAD_PRESET = ""   # Contoh: "pkb_unsigned" (wajib jika tanpa API Key/Secret)
+DEFAULT_CLOUDINARY_API_KEY = ""         # Opsional jika memakai Unsigned Upload Preset
+DEFAULT_CLOUDINARY_API_SECRET = ""      # Opsional jika memakai Unsigned Upload Preset
+DEFAULT_CLOUDINARY_FOLDER = "PKB_WIP_DSO_KARAWACI"
 
 GREEN_API_HOST = "https://7107.api.greenapi.com"
 GREEN_API_ID_INSTANCE = "710722681804"
@@ -137,17 +143,44 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-if "apps_script_url" not in st.session_state:
+def _get_secret_or_default(key_name, default_val):
     try:
-        st.session_state["apps_script_url"] = st.secrets.get("APPS_SCRIPT_URL", DEFAULT_APPS_SCRIPT_URL)
+        return str(st.secrets.get(key_name, default_val)).strip()
     except Exception:
-        st.session_state["apps_script_url"] = DEFAULT_APPS_SCRIPT_URL
+        return str(default_val).strip()
+
+if "apps_script_url" not in st.session_state:
+    st.session_state["apps_script_url"] = _get_secret_or_default("APPS_SCRIPT_URL", DEFAULT_APPS_SCRIPT_URL)
+
+if "cloudinary_cloud_name" not in st.session_state:
+    st.session_state["cloudinary_cloud_name"] = _get_secret_or_default("CLOUDINARY_CLOUD_NAME", DEFAULT_CLOUDINARY_CLOUD_NAME)
+
+if "cloudinary_upload_preset" not in st.session_state:
+    st.session_state["cloudinary_upload_preset"] = _get_secret_or_default("CLOUDINARY_UPLOAD_PRESET", DEFAULT_CLOUDINARY_UPLOAD_PRESET)
+
+if "cloudinary_api_key" not in st.session_state:
+    st.session_state["cloudinary_api_key"] = _get_secret_or_default("CLOUDINARY_API_KEY", DEFAULT_CLOUDINARY_API_KEY)
+
+if "cloudinary_api_secret" not in st.session_state:
+    st.session_state["cloudinary_api_secret"] = _get_secret_or_default("CLOUDINARY_API_SECRET", DEFAULT_CLOUDINARY_API_SECRET)
+
+if "cloudinary_folder" not in st.session_state:
+    st.session_state["cloudinary_folder"] = _get_secret_or_default("CLOUDINARY_FOLDER", DEFAULT_CLOUDINARY_FOLDER)
 
 if "selected_sheet_tab" not in st.session_state:
     st.session_state["selected_sheet_tab"] = "DATABASE"
 
 def get_apps_script_url():
     return str(st.session_state.get("apps_script_url", DEFAULT_APPS_SCRIPT_URL)).strip()
+
+def get_cloudinary_config():
+    return {
+        "cloud_name": str(st.session_state.get("cloudinary_cloud_name", "")).strip(),
+        "upload_preset": str(st.session_state.get("cloudinary_upload_preset", "")).strip(),
+        "api_key": str(st.session_state.get("cloudinary_api_key", "")).strip(),
+        "api_secret": str(st.session_state.get("cloudinary_api_secret", "")).strip(),
+        "folder": str(st.session_state.get("cloudinary_folder", DEFAULT_CLOUDINARY_FOLDER)).strip(),
+    }
 
 # ==========================================
 # CSS STYLING
@@ -184,7 +217,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# FUNGSI CLOUD, PARSING & NOTIFIKASI
+# FUNGSI CLOUDINARY, GOOGLE SHEETS & NOTIFIKASI
 # ==========================================
 def extract_html_error_detail(html_text):
     title_m = re.search(r"<title>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
@@ -193,8 +226,10 @@ def extract_html_error_detail(html_text):
     body_clean = re.sub(r"\s+", " ", body_text).strip()
     return f"{title}: {body_clean[:220]}" if body_clean else title
 
-def format_gdrive_display_url(url):
+def format_cloud_image_url(url):
     u = str(url).strip()
+    if "res.cloudinary.com" in u:
+        return u
     m = re.search(r"(?:id=|/d/)([a-zA-Z0-9_-]{15,})", u)
     if "drive.google.com" in u and m:
         return f"https://drive.google.com/thumbnail?id={m.group(1)}&sz=w1200"
@@ -260,17 +295,15 @@ def hitung_progress(kategori, status):
             return int(((br_steps.index(st_up) + 1) / len(br_steps)) * 85)
     return 0
 
-def post_to_apps_script(payload, timeout=45):
+def post_to_apps_script(payload, timeout=30):
     base_url = get_apps_script_url()
     if not base_url or "/exec" not in base_url:
-        return False, "URL Apps Script tidak valid (wajib berakhiran /exec).", None
+        return False, "URL Apps Script tidak valid.", None
 
     sheet_tab = str(st.session_state.get("selected_sheet_tab", "DATABASE")).strip()
     payload_kirim = dict(payload)
     payload_kirim.setdefault("sheetName", sheet_tab)
     payload_kirim.setdefault("spreadsheetId", SPREADSHEET_ID)
-    if GDRIVE_FOLDER_ID:
-        payload_kirim.setdefault("folderId", GDRIVE_FOLDER_ID)
 
     query_params = {
         "action": str(payload_kirim.get("action", "")),
@@ -280,7 +313,6 @@ def post_to_apps_script(payload, timeout=45):
     target_url = f"{base_url}?{urllib.parse.urlencode(query_params)}"
 
     try:
-        # Kirim sebagai raw JSON text/plain agar kompatibel dengan e.postData.contents dan aman dari redirect 302 Google
         res = requests.post(
             target_url,
             data=json.dumps(payload_kirim).encode("utf-8"),
@@ -293,11 +325,7 @@ def post_to_apps_script(payload, timeout=45):
 
     if "<!DOCTYPE html>" in res.text or "<html" in res.text.lower():
         detail = extract_html_error_detail(res.text)
-        return (
-            False,
-            f"Akses POST ditolak ({detail}). Pastikan fungsi 'tesAutorisasiDanFolder' sudah dijalankan di Apps Script & di-Deploy ulang sebagai 'New version' dengan akses 'Anyone'.",
-            None
-        )
+        return False, f"Akses POST Google Sheets ditolak: {detail}", None
 
     try:
         res_json = res.json()
@@ -385,7 +413,7 @@ def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
                 extracted_list = max(table_candidates, key=len)
 
         if extracted_list is None:
-            return pd.DataFrame(), f"Tidak ditemukan array data tabel di dalam JSON (keys: {list(data.keys())})."
+            return pd.DataFrame(), f"Tidak ditemukan array data tabel di dalam JSON."
         data = extracted_list
 
     if not isinstance(data, list) or len(data) == 0:
@@ -582,7 +610,7 @@ def update_row_in_sheet(nopol, updates, no_pkb="-"):
         return True, "OK"
     return False, msg
 
-def compress_image(img_file, max_dim=1280, max_kb=450):
+def compress_image(img_file, max_dim=1280, max_kb=500):
     raw_bytes = img_file.getvalue()
     if not PIL_AVAILABLE:
         return raw_bytes, img_file.name, img_file.type or "image/jpeg"
@@ -594,9 +622,9 @@ def compress_image(img_file, max_dim=1280, max_kb=450):
         if max(img.size) > max_dim:
             img.thumbnail((max_dim, max_dim), resample)
         buf = io.BytesIO()
-        q = 80
+        q = 82
         img.save(buf, format="JPEG", quality=q, optimize=True)
-        while buf.tell() > max_kb * 1024 and q > 30:
+        while buf.tell() > max_kb * 1024 and q > 35:
             q -= 10
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=q, optimize=True)
@@ -606,30 +634,59 @@ def compress_image(img_file, max_dim=1280, max_kb=450):
     except Exception:
         return raw_bytes, img_file.name, img_file.type or "image/jpeg"
 
+def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
+    cfg = get_cloudinary_config()
+    cloud_name = cfg["cloud_name"]
+    upload_preset = cfg["upload_preset"]
+    api_key = cfg["api_key"]
+    api_secret = cfg["api_secret"]
+    folder = cfg["folder"]
+
+    if not cloud_name:
+        return None, "Cloud Name Cloudinary belum diisi. Atur pada menu Diagnostik & Pengaturan Cloud di halaman SEMUA WIP."
+
+    upload_url = f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
+    form_data = {}
+    if folder:
+        form_data["folder"] = folder
+
+    if api_key and api_secret:
+        timestamp = str(int(time.time()))
+        form_data["timestamp"] = timestamp
+        if upload_preset:
+            form_data["upload_preset"] = upload_preset
+
+        sign_params = "&".join(f"{k}={form_data[k]}" for k in sorted(form_data.keys()))
+        signature = hashlib.sha1(f"{sign_params}{api_secret}".encode("utf-8")).hexdigest()
+
+        form_data["api_key"] = api_key
+        form_data["signature"] = signature
+    elif upload_preset:
+        form_data["upload_preset"] = upload_preset
+    else:
+        return None, "Isi Upload Preset untuk mode Unsigned atau isi API Key dan API Secret Cloudinary di menu Diagnostik."
+
+    try:
+        res = requests.post(
+            upload_url,
+            data=form_data,
+            files={"file": (img_name, img_bytes, img_type)},
+            timeout=45
+        )
+        res_json = res.json()
+        if res.status_code == 200 and res_json.get("secure_url"):
+            return res_json["secure_url"], "OK"
+        err_detail = res_json.get("error", {}).get("message", res.text[:200])
+        return None, f"Cloudinary menolak unggahan: {err_detail}"
+    except Exception as e:
+        return None, f"Kesalahan koneksi Cloudinary: {e}"
+
 def upload_foto_cloud(img_file):
     img_bytes, img_name, img_type = compress_image(img_file)
-    b64_str = base64.b64encode(img_bytes).decode("utf-8")
-
-    payload = {
-        "action": "upload_image",
-        "filename": img_name,
-        "mimeType": img_type,
-        "data": b64_str
-    }
-    sukses, msg, data = post_to_apps_script(payload, timeout=60)
-    if sukses and isinstance(data, dict):
-        file_url = (
-            data.get("url")
-            or data.get("fileUrl")
-            or data.get("link")
-            or data.get("webViewLink")
-        )
-        if not file_url and data.get("fileId"):
-            file_url = f"https://drive.google.com/uc?export=view&id={data.get('fileId')}"
-        if file_url:
-            return file_url
-
-    st.error(f"Upload Google Drive Gagal: {msg}")
+    secure_url, msg = upload_bytes_to_cloudinary(img_bytes, img_name, img_type)
+    if secure_url:
+        return secure_url
+    st.error(f"Upload Cloudinary Gagal: {msg}")
     return None
 
 def resolve_sa_wa(nama_sa, kategori):
@@ -914,7 +971,7 @@ def execute_form_logic(selected_nopol):
             cols = st.columns(min(len(urls_lama), 4))
             for i, u in enumerate(urls_lama):
                 with cols[i % 4]:
-                    st.image(format_gdrive_display_url(u), caption=f"Foto {i+1}")
+                    st.image(format_cloud_image_url(u), caption=f"Foto {i+1}")
                     st.markdown(f"[Buka Foto {i+1}]({u})")
 
         label_upload = (
@@ -934,7 +991,7 @@ def execute_form_logic(selected_nopol):
                 ok_up = True
                 new_links = []
                 if uploaded:
-                    with st.spinner("Mengupload foto progress ke Google Drive..."):
+                    with st.spinner("Mengunggah foto progress ke Cloudinary..."):
                         for f in uploaded:
                             link = upload_foto_cloud(f)
                             if link:
@@ -1035,12 +1092,54 @@ if menu_pilihan == "📊 SEMUA WIP":
         column_config=get_col_configs(df_disp)
     )
 
-    with st.expander("🔍 Diagnostik Koneksi & Pengaturan Tab / URL Apps Script", expanded=df.empty):
+    cld_cfg = get_cloudinary_config()
+    cld_belum_diisi = not cld_cfg["cloud_name"]
+
+    with st.expander("🔍 Diagnostik Koneksi & Pengaturan Cloud (Cloudinary + Google Sheets)", expanded=(df.empty or cld_belum_diisi)):
+        st.markdown("##### 1. Pengaturan Penyimpanan Foto Cloudinary")
+        c_cld1, c_cld2 = st.columns(2)
+        with c_cld1:
+            in_cloud_name = st.text_input("Cloudinary Cloud Name *:", value=cld_cfg["cloud_name"], placeholder="contoh: dso-karawaci")
+            in_upload_preset = st.text_input("Upload Preset (Mode Unsigned):", value=cld_cfg["upload_preset"], placeholder="contoh: pkb_unsigned")
+            in_folder = st.text_input("Nama Folder Cloudinary:", value=cld_cfg["folder"])
+        with c_cld2:
+            in_api_key = st.text_input("Cloudinary API Key (Opsional jika Unsigned):", value=cld_cfg["api_key"])
+            in_api_secret = st.text_input("Cloudinary API Secret (Opsional jika Unsigned):", value=cld_cfg["api_secret"], type="password")
+
+        b_cld1, b_cld2 = st.columns(2)
+        with b_cld1:
+            if st.button("💾 Simpan Pengaturan Cloudinary", use_container_width=True):
+                st.session_state["cloudinary_cloud_name"] = in_cloud_name.strip()
+                st.session_state["cloudinary_upload_preset"] = in_upload_preset.strip()
+                st.session_state["cloudinary_api_key"] = in_api_key.strip()
+                st.session_state["cloudinary_api_secret"] = in_api_secret.strip()
+                st.session_state["cloudinary_folder"] = in_folder.strip()
+                st.success("Pengaturan Cloudinary berhasil disimpan untuk sesi ini.")
+        with b_cld2:
+            if st.button("🧪 Uji Upload Foto ke Cloudinary", use_container_width=True):
+                st.session_state["cloudinary_cloud_name"] = in_cloud_name.strip()
+                st.session_state["cloudinary_upload_preset"] = in_upload_preset.strip()
+                st.session_state["cloudinary_api_key"] = in_api_key.strip()
+                st.session_state["cloudinary_api_secret"] = in_api_secret.strip()
+                st.session_state["cloudinary_folder"] = in_folder.strip()
+
+                test_png = (
+                    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\xa8\x00\x00"
+                    b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+                )
+                url_tes, msg_tes = upload_bytes_to_cloudinary(test_png, "tes_koneksi_pkb.png", "image/png")
+                if url_tes:
+                    st.success(f"Upload Cloudinary Berhasil! Link: {url_tes}")
+                else:
+                    st.error(f"Upload Cloudinary Gagal: {msg_tes}")
+
+        st.markdown("---")
+        st.markdown("##### 2. Diagnostik Koneksi Google Sheets")
         st.write(f"**Status Pembacaan:** {diag_info.get('status')}")
         st.write(f"**Versi Apps Script Aktif:** `{diag_info.get('version')}` | **Tab Sheet Terbaca:** `{diag_info.get('sheet_name')}`")
         st.write(f"**Total Baris Terbaca:** {len(df)} baris (Mentah: {diag_info.get('raw_count')} baris)")
         st.write(f"**Kolom Asli di Sheet:** `{diag_info.get('raw_cols')}`")
-        st.write(f"**Nilai Mentah Kolom Kategori di Sheet:** `{diag_info.get('raw_kat_sample')}`")
 
         c_tab1, c_tab2 = st.columns([3, 1])
         detected_sheets = diag_info.get("all_sheets") or ["DATABASE", "SELESAI", "UNIT TAMU"]
@@ -1056,7 +1155,6 @@ if menu_pilihan == "📊 SEMUA WIP":
                 load_data.clear()
                 st.rerun()
 
-        st.markdown("---")
         new_url_input = st.text_input(
             "Web App URL Google Apps Script (/exec):",
             value=get_apps_script_url()
@@ -1068,12 +1166,12 @@ if menu_pilihan == "📊 SEMUA WIP":
                 load_data.clear()
                 st.rerun()
         with c_diag2:
-            if st.button("🧪 Uji Koneksi Sheet & Drive (doPost)", use_container_width=True):
+            if st.button("🧪 Uji Koneksi Google Sheets (doPost)", use_container_width=True):
                 ok_ping, ping_msg, ping_data = post_to_apps_script({"action": "ping"}, timeout=15)
                 if ok_ping:
-                    st.success(f"Koneksi Sheet & Drive Berhasil! Respons: {ping_data}")
+                    st.success(f"Koneksi Google Sheets Berhasil! Respons: {ping_data}")
                 else:
-                    st.error(f"Koneksi Gagal: {ping_msg}")
+                    st.error(f"Koneksi Google Sheets Gagal: {ping_msg}")
 
 elif menu_pilihan == "📱 TAMPILAN MOBILE":
     st.markdown("#### Menu Update Mobile (WIP)")
@@ -1149,7 +1247,7 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                 link_fotos = []
                 ok_up = True
                 if foto_barus:
-                    with st.spinner("Mengupload foto ke Google Drive..."):
+                    with st.spinner("Mengunggah foto ke Cloudinary..."):
                         for f in foto_barus:
                             link = upload_foto_cloud(f)
                             if link:
