@@ -271,6 +271,22 @@ def extract_html_error_detail(html_text):
     return f"{title}: {body_clean[:240]}" if body_clean else title
 
 
+def sanitize_filename_part(val, fallback="DATA"):
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", str(val or "").strip().upper()).strip("_")
+    return cleaned if cleaned else fallback
+
+
+def build_photo_filename_stem(nopol, status, urutan=None, with_timestamp=False):
+    nopol_part = sanitize_filename_part(nopol, fallback="UNIT")
+    status_part = sanitize_filename_part(status, fallback="PROGRESS")
+    parts = [nopol_part, status_part]
+    if urutan is not None:
+        parts.append(str(urutan))
+    if with_timestamp:
+        parts.append(datetime.now().strftime("%Y%m%d_%H%M%S"))
+    return "_".join(parts)
+
+
 def extract_photo_urls(foto_val):
     raw = str(foto_val or "").strip()
     if not raw or raw == "-":
@@ -313,14 +329,15 @@ def fetch_image_bytes(url):
     return None, "jpg", "image/jpeg"
 
 
-def build_photos_zip(urls, nopol_clean, pkb_clean):
+def build_photos_zip(urls, nopol, status):
     zip_buf = io.BytesIO()
     added = 0
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for i, u in enumerate(urls):
             img_bytes, ext, _ = fetch_image_bytes(u)
             if img_bytes:
-                fname = f"Foto_{i + 1}_{nopol_clean}_{pkb_clean}.{ext}"
+                stem = build_photo_filename_stem(nopol, status, urutan=i + 1)
+                fname = f"{stem}.{ext}"
                 zf.writestr(fname, img_bytes)
                 added += 1
     if added == 0:
@@ -797,10 +814,12 @@ def update_row_in_sheet(nopol, updates, no_pkb="-"):
 # ==========================================
 # 6. INTEGRASI CLOUDINARY & WHATSAPP (GREEN API)
 # ==========================================
-def compress_image(img_file, max_dim=1280, max_kb=500):
+def compress_image(img_file, max_dim=1280, max_kb=500, custom_stem=None):
     raw_bytes = img_file.getvalue()
+    base_stem = custom_stem or sanitize_filename_part(img_file.name.rsplit(".", 1)[0], "FOTO_WIP")
     if not PIL_AVAILABLE:
-        return raw_bytes, img_file.name, img_file.type or "image/jpeg"
+        orig_ext = img_file.name.rsplit(".", 1)[-1].lower() if "." in img_file.name else "jpg"
+        return raw_bytes, f"{base_stem}.{orig_ext}", img_file.type or "image/jpeg"
     try:
         img = Image.open(io.BytesIO(raw_bytes))
         if img.mode in ("RGBA", "P", "LA"):
@@ -816,13 +835,14 @@ def compress_image(img_file, max_dim=1280, max_kb=500):
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=q, optimize=True)
         buf.seek(0)
-        new_name = img_file.name.rsplit(".", 1)[0] + "_compressed.jpg"
+        new_name = f"{base_stem}.jpg"
         return buf.getvalue(), new_name, "image/jpeg"
     except Exception:
-        return raw_bytes, img_file.name, img_file.type or "image/jpeg"
+        orig_ext = img_file.name.rsplit(".", 1)[-1].lower() if "." in img_file.name else "jpg"
+        return raw_bytes, f"{base_stem}.{orig_ext}", img_file.type or "image/jpeg"
 
 
-def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
+def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg", public_id=None):
     cfg = get_cloudinary_config()
     cloud_name = cfg["cloud_name"]
     upload_preset = cfg["upload_preset"]
@@ -840,6 +860,8 @@ def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
     form_data = {}
     if folder:
         form_data["folder"] = folder
+    if public_id:
+        form_data["public_id"] = public_id
 
     if api_key and api_secret:
         timestamp = str(int(time.time()))
@@ -870,15 +892,38 @@ def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
         res_json = res.json()
         if res.status_code == 200 and res_json.get("secure_url"):
             return res_json["secure_url"], "OK"
+
+        # Fallback jika mode unsigned preset tidak mengizinkan custom public_id
+        if public_id and not (api_key and api_secret) and upload_preset:
+            fallback_data = {"upload_preset": upload_preset}
+            if folder:
+                fallback_data["folder"] = folder
+            res_fb = requests.post(
+                upload_url,
+                data=fallback_data,
+                files={"file": (img_name, img_bytes, img_type)},
+                timeout=45,
+            )
+            res_fb_json = res_fb.json()
+            if res_fb.status_code == 200 and res_fb_json.get("secure_url"):
+                return res_fb_json["secure_url"], "OK"
+
         err_detail = res_json.get("error", {}).get("message", res.text[:200])
         return None, f"Cloudinary menolak unggahan: {err_detail}"
     except Exception as e:
         return None, f"Kesalahan koneksi Cloudinary: {e}"
 
 
-def upload_foto_cloud(img_file):
-    img_bytes, img_name, img_type = compress_image(img_file)
-    secure_url, msg = upload_bytes_to_cloudinary(img_bytes, img_name, img_type)
+def upload_foto_cloud(img_file, nopol="", status="", urutan=None):
+    display_stem = build_photo_filename_stem(nopol, status, urutan=urutan, with_timestamp=False)
+    cloud_public_id = build_photo_filename_stem(nopol, status, urutan=urutan, with_timestamp=True)
+    img_bytes, img_name, img_type = compress_image(img_file, custom_stem=display_stem)
+    secure_url, msg = upload_bytes_to_cloudinary(
+        img_bytes,
+        img_name,
+        img_type,
+        public_id=cloud_public_id,
+    )
     if secure_url:
         return secure_url
     st.error(f"Upload Cloudinary Gagal: {msg}")
@@ -948,10 +993,11 @@ def send_auto_wa(
             if valid_urls:
                 for i, url in enumerate(valid_urls):
                     cap = pesan if i == 0 else f"Foto Progress ({i + 1}) - {nopol} [{status}]"
+                    wa_file_stem = build_photo_filename_stem(nopol, status, urutan=i + 1)
                     body_file = {
                         "chatId": chat_id,
                         "urlFile": url,
-                        "fileName": f"Progress_{nopol.replace(' ', '_')}_{i + 1}.jpg",
+                        "fileName": f"{wa_file_stem}.jpg",
                         "caption": cap,
                     }
                     r = requests.post(url_file, headers=headers, json=body_file, timeout=15)
@@ -1006,8 +1052,7 @@ def render_vehicle_photo_gallery(row, row_idx):
         st.info(f"Unit **{nopol}** ({customer}) belum memiliki foto progress.")
         return
 
-    nopol_clean = re.sub(r"[^A-Za-z0-9_-]+", "_", nopol) or "UNIT"
-    pkb_clean = re.sub(r"[^A-Za-z0-9_-]+", "_", no_pkb) or "PKB"
+    zip_stem = build_photo_filename_stem(nopol, status)
 
     h_col1, h_col2 = st.columns([3, 1])
     with h_col1:
@@ -1017,12 +1062,12 @@ def render_vehicle_photo_gallery(row, row_idx):
         )
     with h_col2:
         if len(urls) > 1:
-            zip_bytes = build_photos_zip(urls, nopol_clean, pkb_clean)
+            zip_bytes = build_photos_zip(urls, nopol, status)
             if zip_bytes:
                 st.download_button(
                     label=f"📦 Download Semua ({len(urls)} Foto ZIP)",
                     data=zip_bytes,
-                    file_name=f"Foto_WIP_{nopol_clean}_{pkb_clean}.zip",
+                    file_name=f"{zip_stem}.zip",
                     mime="application/zip",
                     key=f"dl_zip_wip_{row_idx}",
                     use_container_width=True,
@@ -1032,18 +1077,19 @@ def render_vehicle_photo_gallery(row, row_idx):
     for i, raw_url in enumerate(urls):
         preview_url = format_cloud_image_url(raw_url)
         direct_dl_url = get_direct_download_url(raw_url)
+        photo_stem = build_photo_filename_stem(nopol, status, urutan=i + 1)
         with cols[i % 4]:
             st.image(
                 preview_url,
-                caption=f"Foto {i + 1} - {nopol}",
+                caption=f"{photo_stem}.jpg",
                 use_container_width=True,
             )
             img_bytes, ext, mime = fetch_image_bytes(raw_url)
             if img_bytes:
                 st.download_button(
-                    label=f"⬇️ Download Foto {i + 1}",
+                    label=f"⬇️ Download ({photo_stem}.{ext})",
                     data=img_bytes,
-                    file_name=f"Foto_{i + 1}_{nopol_clean}_{pkb_clean}.{ext}",
+                    file_name=f"{photo_stem}.{ext}",
                     mime=mime,
                     key=f"dl_foto_wip_{row_idx}_{i}",
                     use_container_width=True,
@@ -1313,8 +1359,13 @@ def execute_form_logic(selected_nopol):
                 new_links = []
                 if uploaded:
                     with st.spinner("Mengunggah foto progress ke Cloudinary..."):
-                        for f in uploaded:
-                            link = upload_foto_cloud(f)
+                        for idx_f, f in enumerate(uploaded, start=1):
+                            link = upload_foto_cloud(
+                                f,
+                                nopol=selected_nopol,
+                                status=new_status,
+                                urutan=idx_f,
+                            )
                             if link:
                                 new_links.append(link)
                             else:
@@ -1468,7 +1519,7 @@ if menu_pilihan == "📊 SEMUA WIP":
             if urls:
                 label = (
                     f"{r.get('No Polisi', '-')} | {r.get('Nama Customer', '-')} | "
-                    f"PKB: {r.get('No PKB', '-')} ({len(urls)} Foto)"
+                    f"Status: {r.get('Status Pekerjaan', '-')} ({len(urls)} Foto)"
                 )
                 rows_with_photos.append((label, idx, r))
 
@@ -1712,12 +1763,22 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
             elif kategori_baru == "Body Repair" and not foto_barus:
                 st.error("❌ Pekerjaan Body Repair WAJIB melampirkan foto awal/progress!")
             else:
+                status_awal = (
+                    "Menunggu Pekerjaan"
+                    if kategori_baru == "General Repair"
+                    else "Antrian Pekerjaan"
+                )
                 link_fotos = []
                 ok_up = True
                 if foto_barus:
                     with st.spinner("Mengunggah foto ke Cloudinary..."):
-                        for f in foto_barus:
-                            link = upload_foto_cloud(f)
+                        for idx_f, f in enumerate(foto_barus, start=1):
+                            link = upload_foto_cloud(
+                                f,
+                                nopol=nopol_baru,
+                                status=status_awal,
+                                urutan=idx_f,
+                            )
                             if link:
                                 link_fotos.append(link)
                             else:
@@ -1725,11 +1786,6 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                                 break
                 if ok_up:
                     gab_tipe = f"{tipe_baru} ({warna_baru})" if warna_baru else tipe_baru
-                    status_awal = (
-                        "Menunggu Pekerjaan"
-                        if kategori_baru == "General Repair"
-                        else "Antrian Pekerjaan"
-                    )
                     pkb_final = no_pkb_baru if no_pkb_baru else "BELUM ADA"
                     new_data = {
                         "No PKB": pkb_final,
