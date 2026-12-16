@@ -1,13 +1,14 @@
-import streamlit as st
-import pandas as pd
-import time
-import re
-import requests
-import io
 import hashlib
+import io
 import json
+import re
+import time
 import urllib.parse
 from datetime import datetime
+
+import pandas as pd
+import requests
+import streamlit as st
 
 try:
     from PIL import Image
@@ -15,22 +16,25 @@ try:
 except ImportError:
     PIL_AVAILABLE = False
 
+
 # ==========================================
-# KONFIGURASI CLOUD, CLOUDINARY & API
+# 1. KONFIGURASI CLOUD, CLOUDINARY & API
 # ==========================================
 SPREADSHEET_ID = "1SJCyPYrFiWSH1IPAD1wNpt1Sv-5UT4d3UneFaq-2HSI"
 
 DEFAULT_APPS_SCRIPT_URL = (
-    "https://script.google.com/macros/s/AKfycbzHTCJyHwIeNzafsjLGXFPg5l2afLUxQ9J3W0FqCB3sRmspnpQqaq8zhI4M-3iGJxLF/exec"
+    "https://script.google.com/macros/s/"
+    "AKfycbzHTCJyHwIeNzafsjLGXFPg5l2afLUxQ9J3W0FqCB3sRmspnpQqaq8zhI4M-3iGJxLF/exec"
 )
 
-# Isi kredensial Cloudinary Anda di bawah ini atau atur langsung di menu Diagnostik Aplikasi
-DEFAULT_CLOUDINARY_CLOUD_NAME = "ko4njijx"      # Contoh: "dso-karawaci"
-DEFAULT_CLOUDINARY_UPLOAD_PRESET = "xyok4boe"   # Contoh: "pkb_unsigned" (wajib jika tanpa API Key/Secret)
-DEFAULT_CLOUDINARY_API_KEY = "191483229228329"         # Opsional jika memakai Unsigned Upload Preset
-DEFAULT_CLOUDINARY_API_SECRET = "wwoU8Ce2qArtVYaaKxw302aqkBY"      # Opsional jika memakai Unsigned Upload Preset
+# Kredensial Cloudinary (dapat juga diubah melalui menu Diagnostik Aplikasi)
+DEFAULT_CLOUDINARY_CLOUD_NAME = "ko4njijx"
+DEFAULT_CLOUDINARY_UPLOAD_PRESET = "xyok4boe"
+DEFAULT_CLOUDINARY_API_KEY = "191483229228329"
+DEFAULT_CLOUDINARY_API_SECRET = "wwoU8Ce2qArtVYaaKxw302aqkBY"
 DEFAULT_CLOUDINARY_FOLDER = "PKB_WIP_DSO_KARAWACI"
 
+# Konfigurasi WhatsApp Gateway (Green API)
 GREEN_API_HOST = "https://7107.api.greenapi.com"
 GREEN_API_ID_INSTANCE = "710722681804"
 GREEN_API_TOKEN = "1adfea21b7d0429aa3fb6b88463955fbc5ccde8b52234b0792"
@@ -49,10 +53,20 @@ WA_SA_GR_FALLBACK = ["6287774134574"]
 WA_ADMIN_PART = ["6289630028860", "6285888874700"]
 
 STANDARD_COLUMNS = [
-    "No PKB", "Tipe Kendaraan", "No Polisi", "Nama Customer", "Kategori",
-    "Status Pekerjaan", "Nama SA", "Tgl PKB", "Tanggal Terakhir Diupdate",
-    "Keterangan Lanjutan", "Foto PKB", "Status SPK Asuransi",
-    "Status Pembayaran OR", "Kelengkapan Dokumen Asuransi"
+    "No PKB",
+    "Tipe Kendaraan",
+    "No Polisi",
+    "Nama Customer",
+    "Kategori",
+    "Status Pekerjaan",
+    "Nama SA",
+    "Tgl PKB",
+    "Tanggal Terakhir Diupdate",
+    "Keterangan Lanjutan",
+    "Foto PKB",
+    "Status SPK Asuransi",
+    "Status Pembayaran OR",
+    "Kelengkapan Dokumen Asuransi",
 ]
 
 COLUMN_ALIASES = {
@@ -136,12 +150,17 @@ DAIHATSU_LOGO_PNG = (
     "daihatsu-logo-png_seeklogo-38135.png"
 )
 
+
+# ==========================================
+# 2. INISIALISASI HALAMAN & SESSION STATE
+# ==========================================
 st.set_page_config(
     page_title="PKB WIP DSO KARAWACI",
     page_icon=DAIHATSU_LOGO_PNG,
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
+
 
 def _get_secret_or_default(key_name, default_val):
     try:
@@ -149,29 +168,28 @@ def _get_secret_or_default(key_name, default_val):
     except Exception:
         return str(default_val).strip()
 
-if "apps_script_url" not in st.session_state:
-    st.session_state["apps_script_url"] = _get_secret_or_default("APPS_SCRIPT_URL", DEFAULT_APPS_SCRIPT_URL)
 
-if "cloudinary_cloud_name" not in st.session_state:
-    st.session_state["cloudinary_cloud_name"] = _get_secret_or_default("CLOUDINARY_CLOUD_NAME", DEFAULT_CLOUDINARY_CLOUD_NAME)
+SESSION_DEFAULTS = {
+    "apps_script_url": _get_secret_or_default("APPS_SCRIPT_URL", DEFAULT_APPS_SCRIPT_URL),
+    "cloudinary_cloud_name": _get_secret_or_default("CLOUDINARY_CLOUD_NAME", DEFAULT_CLOUDINARY_CLOUD_NAME),
+    "cloudinary_upload_preset": _get_secret_or_default("CLOUDINARY_UPLOAD_PRESET", DEFAULT_CLOUDINARY_UPLOAD_PRESET),
+    "cloudinary_api_key": _get_secret_or_default("CLOUDINARY_API_KEY", DEFAULT_CLOUDINARY_API_KEY),
+    "cloudinary_api_secret": _get_secret_or_default("CLOUDINARY_API_SECRET", DEFAULT_CLOUDINARY_API_SECRET),
+    "cloudinary_folder": _get_secret_or_default("CLOUDINARY_FOLDER", DEFAULT_CLOUDINARY_FOLDER),
+    "selected_sheet_tab": "DATABASE",
+    "logged_in": False,
+    "last_activity": time.time(),
+    "last_menu": None,
+}
 
-if "cloudinary_upload_preset" not in st.session_state:
-    st.session_state["cloudinary_upload_preset"] = _get_secret_or_default("CLOUDINARY_UPLOAD_PRESET", DEFAULT_CLOUDINARY_UPLOAD_PRESET)
+for _k, _v in SESSION_DEFAULTS.items():
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
 
-if "cloudinary_api_key" not in st.session_state:
-    st.session_state["cloudinary_api_key"] = _get_secret_or_default("CLOUDINARY_API_KEY", DEFAULT_CLOUDINARY_API_KEY)
-
-if "cloudinary_api_secret" not in st.session_state:
-    st.session_state["cloudinary_api_secret"] = _get_secret_or_default("CLOUDINARY_API_SECRET", DEFAULT_CLOUDINARY_API_SECRET)
-
-if "cloudinary_folder" not in st.session_state:
-    st.session_state["cloudinary_folder"] = _get_secret_or_default("CLOUDINARY_FOLDER", DEFAULT_CLOUDINARY_FOLDER)
-
-if "selected_sheet_tab" not in st.session_state:
-    st.session_state["selected_sheet_tab"] = "DATABASE"
 
 def get_apps_script_url():
     return str(st.session_state.get("apps_script_url", DEFAULT_APPS_SCRIPT_URL)).strip()
+
 
 def get_cloudinary_config():
     return {
@@ -182,49 +200,76 @@ def get_cloudinary_config():
         "folder": str(st.session_state.get("cloudinary_folder", DEFAULT_CLOUDINARY_FOLDER)).strip(),
     }
 
-# ==========================================
-# CSS STYLING
-# ==========================================
-st.markdown("""
-<style>
-    .stApp { background-color: #f7fdf7 !important; }
-    div.stButton > button {
-        border-radius: 8px; border: 1px solid #4caf50;
-        background-color: transparent; color: #2e7d32; font-weight: bold;
-    }
-    div.stButton > button:hover {
-        background-color: #4caf50; color: white;
-    }
-    div[role="radiogroup"] > label {
-        background-color: #f1f8e9 !important; color: #1b5e20 !important;
-        padding: 10px 5px !important; border-radius: 10px; margin-bottom: 8px;
-        border: 1px solid #dcedc8; border-bottom: 5px solid #aed581;
-    }
-    div[role="radiogroup"] > label span[data-baseweb="radio"] { display: none; }
-    div[role="radiogroup"] > label [data-testid="stMarkdownContainer"] p {
-        font-size: 14px !important; font-weight: 800 !important; margin: 0 !important;
-    }
-    div[data-testid="metric-container"] {
-        background: radial-gradient(circle at top left, #ffffff, #e8f5e9) !important;
-        border-radius: 25px !important; padding: 15px 10px !important;
-        border: 2px solid #aed581 !important; text-align: center !important;
-    }
-    .title-glowing {
-        text-align: center; color: #2e7d32; font-family: 'Arial Black', sans-serif;
-        display: flex; justify-content: center; align-items: center;
-    }
-</style>
-""", unsafe_allow_html=True)
 
 # ==========================================
-# FUNGSI CLOUDINARY, GOOGLE SHEETS & NOTIFIKASI
+# 3. CSS STYLING
+# ==========================================
+st.markdown(
+    """
+    <style>
+        .stApp { background-color: #f7fdf7 !important; }
+        div.stButton > button {
+            border-radius: 8px;
+            border: 1px solid #4caf50;
+            background-color: transparent;
+            color: #2e7d32;
+            font-weight: bold;
+        }
+        div.stButton > button:hover {
+            background-color: #4caf50;
+            color: white;
+        }
+        div[role="radiogroup"] > label {
+            background-color: #f1f8e9 !important;
+            color: #1b5e20 !important;
+            padding: 10px 5px !important;
+            border-radius: 10px;
+            margin-bottom: 8px;
+            border: 1px solid #dcedc8;
+            border-bottom: 5px solid #aed581;
+        }
+        div[role="radiogroup"] > label span[data-baseweb="radio"] { display: none; }
+        div[role="radiogroup"] > label [data-testid="stMarkdownContainer"] p {
+            font-size: 14px !important;
+            font-weight: 800 !important;
+            margin: 0 !important;
+        }
+        div[data-testid="metric-container"] {
+            background: radial-gradient(circle at top left, #ffffff, #e8f5e9) !important;
+            border-radius: 25px !important;
+            padding: 15px 10px !important;
+            border: 2px solid #aed581 !important;
+            text-align: center !important;
+        }
+        .title-glowing {
+            text-align: center;
+            color: #2e7d32;
+            font-family: 'Arial Black', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ==========================================
+# 4. FUNGSI UTILITAS & NORMALISASI DATA
 # ==========================================
 def extract_html_error_detail(html_text):
     title_m = re.search(r"<title>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
     title = title_m.group(1).strip() if title_m else "Error"
-    body_text = re.sub(r"<style.*?</style>|<script.*?</script>|<[^>]+>", " ", html_text, flags=re.IGNORECASE | re.DOTALL)
+    body_text = re.sub(
+        r"<style.*?</style>|<script.*?</script>|<[^>]+>",
+        " ",
+        html_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
     body_clean = re.sub(r"\s+", " ", body_text).strip()
-    return f"{title}: {body_clean[:220]}" if body_clean else title
+    return f"{title}: {body_clean[:240]}" if body_clean else title
+
 
 def format_cloud_image_url(url):
     u = str(url).strip()
@@ -234,6 +279,7 @@ def format_cloud_image_url(url):
     if "drive.google.com" in u and m:
         return f"https://drive.google.com/thumbnail?id={m.group(1)}&sz=w1200"
     return u
+
 
 def normalize_kategori(row):
     raw_kat = str(row.get("Kategori", "-")).strip().upper()
@@ -264,9 +310,11 @@ def normalize_kategori(row):
 
     return "General Repair"
 
+
 def hitung_progress(kategori, status):
     st_up = str(status).strip().lower()
     kat_up = str(kategori).strip().lower()
+
     if st_up in ["selesai", "done", "closed"]:
         return 100
     if st_up == "menunggu part":
@@ -281,6 +329,7 @@ def hitung_progress(kategori, status):
         return 50
     if st_up == "wip":
         return 30
+
     if kat_up in ["general repair", "gr"]:
         if st_up == "menunggu pekerjaan":
             return 10
@@ -288,57 +337,24 @@ def hitung_progress(kategori, status):
             return 60
     elif kat_up in ["body repair", "br"]:
         br_steps = [
-            "antrian pekerjaan", "bongkar", "ketok / las", "dempul",
-            "epoxy", "pengecatan / oven", "poles", "perakitan / pemasangan"
+            "antrian pekerjaan",
+            "bongkar",
+            "ketok / las",
+            "dempul",
+            "epoxy",
+            "pengecatan / oven",
+            "poles",
+            "perakitan / pemasangan",
         ]
         if st_up in br_steps:
             return int(((br_steps.index(st_up) + 1) / len(br_steps)) * 85)
+
     return 0
 
-def post_to_apps_script(payload, timeout=30):
-    base_url = get_apps_script_url()
-    if not base_url or "/exec" not in base_url:
-        return False, "URL Apps Script tidak valid.", None
-
-    sheet_tab = str(st.session_state.get("selected_sheet_tab", "DATABASE")).strip()
-    payload_kirim = dict(payload)
-    payload_kirim.setdefault("sheetName", sheet_tab)
-    payload_kirim.setdefault("spreadsheetId", SPREADSHEET_ID)
-
-    query_params = {
-        "action": str(payload_kirim.get("action", "")),
-        "sheet": sheet_tab,
-        "spreadsheetId": SPREADSHEET_ID,
-    }
-    target_url = f"{base_url}?{urllib.parse.urlencode(query_params)}"
-
-    try:
-        res = requests.post(
-            target_url,
-            data=json.dumps(payload_kirim).encode("utf-8"),
-            headers={"Content-Type": "text/plain;charset=utf-8"},
-            timeout=timeout,
-            allow_redirects=True
-        )
-    except requests.exceptions.RequestException as e:
-        return False, f"Error koneksi jaringan: {e}", None
-
-    if "<!DOCTYPE html>" in res.text or "<html" in res.text.lower():
-        detail = extract_html_error_detail(res.text)
-        return False, f"Akses POST Google Sheets ditolak: {detail}", None
-
-    try:
-        res_json = res.json()
-    except ValueError:
-        return False, f"Respons Apps Script bukan JSON valid: {res.text[:200]}", None
-
-    if res.status_code == 200 and (res_json.get("success") is True or res_json.get("status") == "success"):
-        return True, "OK", res_json
-    err_msg = res_json.get("error") or res_json.get("message") or str(res_json)
-    return False, err_msg, res_json
 
 def clean_header_key(col_name):
     return re.sub(r"[\s._\-/()]+", " ", str(col_name).strip().lower()).strip()
+
 
 def _fuzzy_map_column(key):
     if key in COLUMN_ALIASES:
@@ -373,6 +389,7 @@ def _fuzzy_map_column(key):
         return "Kelengkapan Dokumen Asuransi"
     return None
 
+
 def normalize_columns(df):
     rename_map = {}
     used_targets = set()
@@ -384,23 +401,36 @@ def normalize_columns(df):
             used_targets.add(target)
     return df.rename(columns=rename_map) if rename_map else df
 
+
 def _is_table_list(val):
     if not isinstance(val, list) or len(val) == 0:
         return False
     return isinstance(val[0], (list, dict))
+
 
 def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
     if not data:
         return pd.DataFrame(), "Respons JSON kosong."
 
     if isinstance(data, dict):
-        if data.get("status") == "error" or ("error" in data and not any(_is_table_list(v) for v in data.values())):
+        if data.get("status") == "error" or (
+            "error" in data and not any(_is_table_list(v) for v in data.values())
+        ):
             return pd.DataFrame(), f"Error dari Apps Script: {data.get('error', data)}"
 
         extracted_list = None
         priority_keys = [
-            preferred_tab, preferred_tab.upper(), preferred_tab.lower(),
-            "DATABASE", "Data_WIP", "data", "values", "records", "rows", "result", "items"
+            preferred_tab,
+            preferred_tab.upper(),
+            preferred_tab.lower(),
+            "DATABASE",
+            "Data_WIP",
+            "data",
+            "values",
+            "records",
+            "rows",
+            "result",
+            "items",
         ]
         for key in priority_keys:
             if key in data and _is_table_list(data[key]):
@@ -413,7 +443,7 @@ def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
                 extracted_list = max(table_candidates, key=len)
 
         if extracted_list is None:
-            return pd.DataFrame(), f"Tidak ditemukan array data tabel di dalam JSON."
+            return pd.DataFrame(), "Tidak ditemukan array data tabel di dalam JSON."
         data = extracted_list
 
     if not isinstance(data, list) or len(data) == 0:
@@ -433,7 +463,7 @@ def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
         seen = {}
         clean_headers = []
         for idx, h in enumerate(raw_headers):
-            name = str(h).strip() if str(h).strip() else f"Kolom_{idx+1}"
+            name = str(h).strip() if str(h).strip() else f"Kolom_{idx + 1}"
             if name in seen:
                 seen[name] += 1
                 name = f"{name}_{seen[name]}"
@@ -441,11 +471,14 @@ def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
                 seen[name] = 1
             clean_headers.append(name)
 
-        rows = data[header_idx + 1:]
+        rows = data[header_idx + 1 :]
         if not rows:
-            return pd.DataFrame(columns=clean_headers), f"Header ditemukan di baris {header_idx + 1}, namun belum ada baris data di bawahnya."
+            return (
+                pd.DataFrame(columns=clean_headers),
+                f"Header ditemukan di baris {header_idx + 1}, namun belum ada baris data di bawahnya.",
+            )
         padded_rows = [
-            r[:len(clean_headers)] + [""] * max(0, len(clean_headers) - len(r))
+            r[: len(clean_headers)] + [""] * max(0, len(clean_headers) - len(r))
             for r in rows
         ]
         return pd.DataFrame(padded_rows, columns=clean_headers), f"OK (Header baris {header_idx + 1})"
@@ -455,10 +488,88 @@ def parse_raw_payload_to_df(data, preferred_tab="DATABASE"):
 
     return pd.DataFrame(), f"Format data tidak dikenali: {type(data[0])}"
 
+
+def _parse_tgl_pkb(tgl_series):
+    tgl_clean = tgl_series.astype(str).str.replace(".", "/", regex=False).replace("-", pd.NA)
+    parsed_tgl = pd.to_datetime(tgl_clean, dayfirst=True, errors="coerce")
+    if pd.api.types.is_datetime64_any_dtype(parsed_tgl):
+        if getattr(parsed_tgl.dt, "tz", None) is not None:
+            parsed_tgl = parsed_tgl.dt.tz_localize(None)
+        now = pd.Timestamp.now().normalize()
+        umur = (now - parsed_tgl).dt.days.fillna(0).astype(int)
+        formatted = parsed_tgl.dt.strftime("%Y-%m-%d").fillna(tgl_series)
+        return umur, formatted
+    return pd.Series(0, index=tgl_series.index, dtype=int), tgl_series
+
+
+# ==========================================
+# 5. INTEGRASI GOOGLE SHEETS & APPS SCRIPT
+# ==========================================
+def post_to_apps_script(payload, timeout=30):
+    base_url = get_apps_script_url()
+    if not base_url or "/exec" not in base_url:
+        return False, "URL Apps Script tidak valid (harus berakhiran /exec).", None
+
+    sheet_tab = str(st.session_state.get("selected_sheet_tab", "DATABASE")).strip() or "DATABASE"
+    payload_kirim = dict(payload)
+    payload_kirim.setdefault("sheetName", sheet_tab)
+    payload_kirim.setdefault("sheet", sheet_tab)
+    payload_kirim.setdefault("spreadsheetId", SPREADSHEET_ID)
+
+    # Guard defensif: mencegah error `.length` pada Apps Script jika membaca properti array lama
+    for array_key in ("photos", "files", "images", "values", "rows"):
+        if payload_kirim.get(array_key) is None:
+            payload_kirim[array_key] = []
+
+    query_params = {
+        "action": str(payload_kirim.get("action", "")),
+        "sheet": sheet_tab,
+        "sheetName": sheet_tab,
+        "spreadsheetId": SPREADSHEET_ID,
+    }
+    target_url = f"{base_url}?{urllib.parse.urlencode(query_params)}"
+
+    try:
+        res = requests.post(
+            target_url,
+            data=json.dumps(payload_kirim, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "text/plain;charset=utf-8"},
+            timeout=timeout,
+            allow_redirects=True,
+        )
+    except requests.exceptions.RequestException as e:
+        return False, f"Error koneksi jaringan: {e}", None
+
+    if "<!DOCTYPE html>" in res.text or "<html" in res.text.lower():
+        detail = extract_html_error_detail(res.text)
+        if "TypeError" in detail or "line " in detail:
+            return (
+                False,
+                f"Kode.gs di Google Apps Script perlu diperbarui & di-deploy sebagai New Version ({detail})",
+                None,
+            )
+        return False, f"Akses POST Google Sheets ditolak: {detail}", None
+
+    try:
+        res_json = res.json()
+    except ValueError:
+        return False, f"Respons Apps Script bukan JSON valid: {res.text[:200]}", None
+
+    if res.status_code == 200 and (
+        res_json.get("success") is True or res_json.get("status") == "success"
+    ):
+        return True, "OK", res_json
+    err_msg = res_json.get("error") or res_json.get("message") or str(res_json)
+    return False, err_msg, res_json
+
+
 def fetch_sheet_csv_fallback(sheet_tab="DATABASE"):
     try:
         sheet_encoded = urllib.parse.quote(str(sheet_tab or "DATABASE"))
-        csv_url = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv&sheet={sheet_encoded}"
+        csv_url = (
+            f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/"
+            f"gviz/tq?tqx=out:csv&sheet={sheet_encoded}"
+        )
         res = requests.get(csv_url, timeout=15)
         if res.status_code == 200 and res.text.strip() and "<!DOCTYPE html>" not in res.text:
             df_csv = pd.read_csv(io.StringIO(res.text), dtype=str).fillna("")
@@ -467,6 +578,7 @@ def fetch_sheet_csv_fallback(sheet_tab="DATABASE"):
     except Exception as e:
         return pd.DataFrame(), f"Fallback CSV gagal: {e}"
     return pd.DataFrame(), "Fallback CSV kosong."
+
 
 @st.cache_data(ttl=15)
 def load_data(script_url, sheet_tab="DATABASE"):
@@ -479,15 +591,19 @@ def load_data(script_url, sheet_tab="DATABASE"):
         "raw_cols": [],
         "raw_count": 0,
         "raw_kat_sample": [],
-        "raw_preview": ""
+        "raw_preview": "",
     }
     try:
         params = {
             "action": "get_data",
             "spreadsheetId": SPREADSHEET_ID,
-            "sheet": sheet_tab or "DATABASE"
+            "sheet": sheet_tab or "DATABASE",
         }
-        res = requests.get(f"{script_url}?{urllib.parse.urlencode(params)}", timeout=15, allow_redirects=True)
+        res = requests.get(
+            f"{script_url}?{urllib.parse.urlencode(params)}",
+            timeout=15,
+            allow_redirects=True,
+        )
         diag["raw_preview"] = res.text[:500]
 
         df_raw = pd.DataFrame()
@@ -532,7 +648,9 @@ def load_data(script_url, sheet_tab="DATABASE"):
 
         for col in df.columns:
             df[col] = df[col].apply(
-                lambda v: "-" if v is None or str(v).strip() in ["", "None", "nan", "NaN", "null"] else str(v).strip()
+                lambda v: "-"
+                if v is None or str(v).strip() in ["", "None", "nan", "NaN", "null"]
+                else str(v).strip()
             )
 
         diag["raw_kat_sample"] = df["Kategori"].unique().tolist()[:10]
@@ -564,16 +682,16 @@ def load_data(script_url, sheet_tab="DATABASE"):
             return f"ROW_{row.name}"
 
         df["Identifier"] = df.apply(make_identifier, axis=1)
-        df = df.drop_duplicates(subset=["Identifier"], keep="last").drop(columns=["Identifier"]).reset_index(drop=True)
+        df = (
+            df.drop_duplicates(subset=["Identifier"], keep="last")
+            .drop(columns=["Identifier"])
+            .reset_index(drop=True)
+        )
 
         extra_cols = [c for c in df.columns if c not in STANDARD_COLUMNS]
         df = df[STANDARD_COLUMNS + extra_cols]
 
-        tgl_clean = df["Tgl PKB"].astype(str).str.replace(".", "/", regex=False)
-        parsed_tgl = pd.to_datetime(tgl_clean, dayfirst=True, errors="coerce").dt.tz_localize(None)
-        now = pd.Timestamp.now().normalize()
-        df["Umur PKB (Hari)"] = (now - parsed_tgl).dt.days.fillna(0).astype(int)
-        df["Tgl PKB"] = parsed_tgl.dt.strftime("%Y-%m-%d").fillna(df["Tgl PKB"])
+        df["Umur PKB (Hari)"], df["Tgl PKB"] = _parse_tgl_pkb(df["Tgl PKB"])
 
         cols = list(df.columns)
         cols.remove("Umur PKB (Hari)")
@@ -581,7 +699,8 @@ def load_data(script_url, sheet_tab="DATABASE"):
         df = df[cols]
 
         df["Progress (%)"] = df.apply(
-            lambda r: hitung_progress(r["Kategori"], r["Status Pekerjaan"]), axis=1
+            lambda r: hitung_progress(r["Kategori"], r["Status Pekerjaan"]),
+            axis=1,
         )
         return df, diag
     except Exception as e:
@@ -589,20 +708,36 @@ def load_data(script_url, sheet_tab="DATABASE"):
         st.error(f"Kesalahan saat memuat data Cloud: {e}")
         return empty_df, diag
 
+
 def add_row_to_sheet(row_dict):
-    clean_row = {col: str(row_dict.get(col, "-")) for col in STANDARD_COLUMNS}
-    sukses, msg, _ = post_to_apps_script({"action": "add_row", "row": clean_row}, timeout=25)
+    clean_row = {
+        col: (str(row_dict.get(col)).strip() if row_dict.get(col) not in [None, ""] else "-")
+        for col in STANDARD_COLUMNS
+    }
+    sukses, msg, _ = post_to_apps_script(
+        {
+            "action": "add_row",
+            "row": clean_row,
+            "values": [clean_row[col] for col in STANDARD_COLUMNS],
+        },
+        timeout=25,
+    )
     if sukses:
         load_data.clear()
         return True, "OK"
     return False, msg
 
+
 def update_row_in_sheet(nopol, updates, no_pkb="-"):
+    clean_updates = {
+        str(k): (str(v).strip() if v not in [None, ""] else "-")
+        for k, v in (updates or {}).items()
+    }
     payload = {
         "action": "update_row",
-        "nopol": str(nopol).strip().upper(),
-        "no_pkb": str(no_pkb).strip().upper(),
-        "updates": {k: str(v) for k, v in updates.items()}
+        "nopol": str(nopol or "-").strip().upper(),
+        "no_pkb": str(no_pkb or "-").strip().upper(),
+        "updates": clean_updates,
     }
     sukses, msg, _ = post_to_apps_script(payload, timeout=25)
     if sukses:
@@ -610,6 +745,10 @@ def update_row_in_sheet(nopol, updates, no_pkb="-"):
         return True, "OK"
     return False, msg
 
+
+# ==========================================
+# 6. INTEGRASI CLOUDINARY & WHATSAPP (GREEN API)
+# ==========================================
 def compress_image(img_file, max_dim=1280, max_kb=500):
     raw_bytes = img_file.getvalue()
     if not PIL_AVAILABLE:
@@ -634,6 +773,7 @@ def compress_image(img_file, max_dim=1280, max_kb=500):
     except Exception:
         return raw_bytes, img_file.name, img_file.type or "image/jpeg"
 
+
 def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
     cfg = get_cloudinary_config()
     cloud_name = cfg["cloud_name"]
@@ -643,7 +783,10 @@ def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
     folder = cfg["folder"]
 
     if not cloud_name:
-        return None, "Cloud Name Cloudinary belum diisi. Atur pada menu Diagnostik & Pengaturan Cloud di halaman SEMUA WIP."
+        return (
+            None,
+            "Cloud Name Cloudinary belum diisi. Atur pada menu Diagnostik & Pengaturan Cloud di halaman SEMUA WIP.",
+        )
 
     upload_url = f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
     form_data = {}
@@ -664,14 +807,17 @@ def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
     elif upload_preset:
         form_data["upload_preset"] = upload_preset
     else:
-        return None, "Isi Upload Preset untuk mode Unsigned atau isi API Key dan API Secret Cloudinary di menu Diagnostik."
+        return (
+            None,
+            "Isi Upload Preset untuk mode Unsigned atau isi API Key dan API Secret Cloudinary di menu Diagnostik.",
+        )
 
     try:
         res = requests.post(
             upload_url,
             data=form_data,
             files={"file": (img_name, img_bytes, img_type)},
-            timeout=45
+            timeout=45,
         )
         res_json = res.json()
         if res.status_code == 200 and res_json.get("secure_url"):
@@ -681,6 +827,7 @@ def upload_bytes_to_cloudinary(img_bytes, img_name, img_type="image/jpeg"):
     except Exception as e:
         return None, f"Kesalahan koneksi Cloudinary: {e}"
 
+
 def upload_foto_cloud(img_file):
     img_bytes, img_name, img_type = compress_image(img_file)
     secure_url, msg = upload_bytes_to_cloudinary(img_bytes, img_name, img_type)
@@ -688,6 +835,7 @@ def upload_foto_cloud(img_file):
         return secure_url
     st.error(f"Upload Cloudinary Gagal: {msg}")
     return None
+
 
 def resolve_sa_wa(nama_sa, kategori):
     sa_clean = str(nama_sa).strip().upper()
@@ -703,7 +851,19 @@ def resolve_sa_wa(nama_sa, kategori):
         return list(WA_SA_BR_FALLBACK)
     return list(WA_SA_GR_FALLBACK)
 
-def send_auto_wa(nopol, status, catatan, kategori, nama_sa, foto_urls, spk="-", status_or="-", dok="-", no_pkb="-"):
+
+def send_auto_wa(
+    nopol,
+    status,
+    catatan,
+    kategori,
+    nama_sa,
+    foto_urls,
+    spk="-",
+    status_or="-",
+    dok="-",
+    no_pkb="-",
+):
     target_wa = resolve_sa_wa(nama_sa, kategori)
     if status == "Menunggu Part":
         target_wa.extend(WA_ADMIN_PART)
@@ -739,12 +899,12 @@ def send_auto_wa(nopol, status, catatan, kategori, nama_sa, foto_urls, spk="-", 
             chat_id = f"{clean_num}@c.us"
             if valid_urls:
                 for i, url in enumerate(valid_urls):
-                    cap = pesan if i == 0 else f"Foto Progress ({i+1}) - {nopol} [{status}]"
+                    cap = pesan if i == 0 else f"Foto Progress ({i + 1}) - {nopol} [{status}]"
                     body_file = {
                         "chatId": chat_id,
                         "urlFile": url,
-                        "fileName": f"Progress_{nopol.replace(' ', '_')}_{i+1}.jpg",
-                        "caption": cap
+                        "fileName": f"Progress_{nopol.replace(' ', '_')}_{i + 1}.jpg",
+                        "caption": cap,
                     }
                     r = requests.post(url_file, headers=headers, json=body_file, timeout=15)
                     if str(r.status_code) != "200":
@@ -759,6 +919,7 @@ def send_auto_wa(nopol, status, catatan, kategori, nama_sa, foto_urls, spk="-", 
 
     return wa_errors
 
+
 def style_umur_pkb(val):
     try:
         if int(val) > 60:
@@ -766,6 +927,7 @@ def style_umur_pkb(val):
     except Exception:
         pass
     return ""
+
 
 def get_col_configs(target_df):
     cfg = {}
@@ -777,22 +939,17 @@ def get_col_configs(target_df):
         )
     return cfg
 
-# ==========================================
-# SISTEM LOGIN & AUTO LOGOUT
-# ==========================================
-if "logged_in" not in st.session_state:
-    st.session_state["logged_in"] = False
-if "last_activity" not in st.session_state:
-    st.session_state["last_activity"] = time.time()
-if "last_menu" not in st.session_state:
-    st.session_state["last_menu"] = None
 
+# ==========================================
+# 7. SISTEM LOGIN & AUTO LOGOUT
+# ==========================================
 if st.session_state["logged_in"]:
     if time.time() - st.session_state["last_activity"] > 1800:
         st.session_state["logged_in"] = False
         st.warning("Sesi berakhir. Silakan login kembali.")
         time.sleep(2)
         st.rerun()
+
 
 def render_login():
     st.markdown("<br><br>", unsafe_allow_html=True)
@@ -814,17 +971,25 @@ def render_login():
             else:
                 st.error("Username atau Password Salah!")
 
+
 if not st.session_state["logged_in"]:
     render_login()
     st.stop()
 
+
 # ==========================================
-# SIDEBAR MENU KIRI
+# 8. SIDEBAR MENU NAVIGASI
 # ==========================================
 with st.sidebar:
-    logo_html = f"<div style='text-align:center;'><img src='{DAIHATSU_LOGO_PNG}' style='width:120px;'></div>"
+    logo_html = (
+        f"<div style='text-align:center;'>"
+        f"<img src='{DAIHATSU_LOGO_PNG}' style='width:120px;'></div>"
+    )
     st.markdown(logo_html, unsafe_allow_html=True)
-    st.markdown("<h3 style='text-align:center;color:#2e7d32;'>Astra Daihatsu<br>Karawaci</h3>", unsafe_allow_html=True)
+    st.markdown(
+        "<h3 style='text-align:center;color:#2e7d32;'>Astra Daihatsu<br>Karawaci</h3>",
+        unsafe_allow_html=True,
+    )
 
     menu_pilihan = st.radio(
         "Pilih Halaman:",
@@ -836,9 +1001,9 @@ with st.sidebar:
             "🔨 ANTREAN BR",
             "📝 UPDATE BR",
             "✅ RIWAYAT SELESAI",
-            "➕ TAMBAH MOBIL TAMU"
+            "➕ TAMBAH MOBIL TAMU",
         ],
-        label_visibility="collapsed"
+        label_visibility="collapsed",
     )
 
     if menu_pilihan != st.session_state["last_menu"]:
@@ -853,10 +1018,14 @@ with st.sidebar:
         st.session_state["logged_in"] = False
         st.rerun()
 
+
 # ==========================================
-# DASHBOARD UTAMA
+# 9. HEADER DASHBOARD & RINGKASAN METRIK
 # ==========================================
-df, diag_info = load_data(get_apps_script_url(), st.session_state.get("selected_sheet_tab", "DATABASE"))
+df, diag_info = load_data(
+    get_apps_script_url(),
+    st.session_state.get("selected_sheet_tab", "DATABASE"),
+)
 st.session_state["df_data"] = df
 
 if "notif_sukses" in st.session_state:
@@ -864,7 +1033,10 @@ if "notif_sukses" in st.session_state:
     del st.session_state["notif_sukses"]
 
 if "wa_errors" in st.session_state:
-    st.warning("Database tersimpan, namun notifikasi WhatsApp terkendala:\n" + "\n".join(st.session_state["wa_errors"]))
+    st.warning(
+        "Database tersimpan, namun notifikasi WhatsApp terkendala:\n"
+        + "\n".join(st.session_state["wa_errors"])
+    )
     del st.session_state["wa_errors"]
 
 dash_title = (
@@ -894,8 +1066,15 @@ m2.metric("Antrean GR", f"{gr_count} Unit")
 m3.metric("Antrean BR", f"{br_count} Unit")
 m4.metric("Unit Selesai", f"{len(df_selesai)} Unit")
 
-st.markdown("<hr style='border:1px solid #dcedc8;margin:10px 0 20px 0;'>", unsafe_allow_html=True)
+st.markdown(
+    "<hr style='border:1px solid #dcedc8;margin:10px 0 20px 0;'>",
+    unsafe_allow_html=True,
+)
 
+
+# ==========================================
+# 10. FORM LOGIKA UPDATE PROGRESS KENDARAAN
+# ==========================================
 def execute_form_logic(selected_nopol):
     if not selected_nopol:
         return
@@ -922,19 +1101,36 @@ def execute_form_logic(selected_nopol):
 
     st.success(
         f"**{row.get('Nama Customer', '-')}** | {selected_nopol} | No PKB: **{no_pkb}** | "
-        f"Kategori: **{kat_asli}** | SA: **{nama_sa}** (WA Otomatis: `{target_wa_preview}`) | {row.get('Tipe Kendaraan', '-')}"
+        f"Kategori: **{kat_asli}** | SA: **{nama_sa}** (WA Otomatis: `{target_wa_preview}`) | "
+        f"{row.get('Tipe Kendaraan', '-')}"
     )
 
     if kat_asli == "Body Repair":
-        st.warning("⚠️ Pekerjaan **Body Repair** wajib melampirkan foto progress terbaru setiap kali melakukan update.")
+        st.warning(
+            "⚠️ Pekerjaan **Body Repair** wajib melampirkan foto progress terbaru setiap kali melakukan update."
+        )
 
     with st.form(f"form_update_{selected_nopol}_{target_idx}", clear_on_submit=False):
-        opsi_status = ["Menunggu Pekerjaan", "Sedang Dikerjakan", "Menunggu Part", "Quality Control", "Selesai"]
+        opsi_status = [
+            "Menunggu Pekerjaan",
+            "Sedang Dikerjakan",
+            "Menunggu Part",
+            "Quality Control",
+            "Selesai",
+        ]
         if kat_asli == "Body Repair":
             opsi_status = [
-                "Antrian Pekerjaan", "Bongkar", "Ketok / Las", "Dempul",
-                "Epoxy", "Pengecatan / Oven", "Poles", "Perakitan / Pemasangan",
-                "Menunggu Part", "Quality Control", "Selesai"
+                "Antrian Pekerjaan",
+                "Bongkar",
+                "Ketok / Las",
+                "Dempul",
+                "Epoxy",
+                "Pengecatan / Oven",
+                "Poles",
+                "Perakitan / Pemasangan",
+                "Menunggu Part",
+                "Quality Control",
+                "Selesai",
             ]
 
         curr_status = str(row.get("Status Pekerjaan", ""))
@@ -951,28 +1147,44 @@ def execute_form_logic(selected_nopol):
             c1, c2, c3 = st.columns(3)
             with c1:
                 opsi_spk = ["-", "Menunggu SPK", "SPK Turun", "Revisi SPK"]
-                new_spk = st.selectbox("Status SPK:", opsi_spk, index=opsi_spk.index(curr_spk) if curr_spk in opsi_spk else 0)
+                new_spk = st.selectbox(
+                    "Status SPK:",
+                    opsi_spk,
+                    index=opsi_spk.index(curr_spk) if curr_spk in opsi_spk else 0,
+                )
             with c2:
                 curr_or = str(row.get("Status Pembayaran OR", "-"))
                 opsi_or = ["-", "Belum Bayar OR", "Sudah Bayar OR"]
-                new_or = st.selectbox("Pembayaran OR:", opsi_or, index=opsi_or.index(curr_or) if curr_or in opsi_or else 0)
+                new_or = st.selectbox(
+                    "Pembayaran OR:",
+                    opsi_or,
+                    index=opsi_or.index(curr_or) if curr_or in opsi_or else 0,
+                )
             with c3:
                 curr_dok = str(row.get("Kelengkapan Dokumen Asuransi", "-"))
                 opsi_dok = ["-", "Dokumen Belum Lengkap", "Dokumen Lengkap"]
-                new_dok = st.selectbox("Dokumen Klaim:", opsi_dok, index=opsi_dok.index(curr_dok) if curr_dok in opsi_dok else 0)
+                new_dok = st.selectbox(
+                    "Dokumen Klaim:",
+                    opsi_dok,
+                    index=opsi_dok.index(curr_dok) if curr_dok in opsi_dok else 0,
+                )
         else:
             new_spk, new_or, new_dok = "-", "-", "-"
 
         st.markdown("---")
         foto_lama = str(row.get("Foto PKB", "-")).strip()
-        urls_lama = [u.strip() for u in foto_lama.split(",") if u.strip().startswith("http")] if foto_lama != "-" else []
+        urls_lama = (
+            [u.strip() for u in foto_lama.split(",") if u.strip().startswith("http")]
+            if foto_lama != "-"
+            else []
+        )
         if urls_lama:
             st.caption("Foto Progress Sebelumnya:")
             cols = st.columns(min(len(urls_lama), 4))
             for i, u in enumerate(urls_lama):
                 with cols[i % 4]:
-                    st.image(format_cloud_image_url(u), caption=f"Foto {i+1}")
-                    st.markdown(f"[Buka Foto {i+1}]({u})")
+                    st.image(format_cloud_image_url(u), caption=f"Foto {i + 1}")
+                    st.markdown(f"[Buka Foto {i + 1}]({u})")
 
         label_upload = (
             "Upload Foto Progress Terbaru (WAJIB untuk Body Repair) *"
@@ -980,8 +1192,10 @@ def execute_form_logic(selected_nopol):
             else "Upload Foto Progress (Opsional)"
         )
         uploaded = st.file_uploader(
-            label_upload, type=["jpg", "jpeg", "png"],
-            accept_multiple_files=True, key=f"up_{selected_nopol}_{target_idx}"
+            label_upload,
+            type=["jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+            key=f"up_{selected_nopol}_{target_idx}",
         )
 
         if st.form_submit_button("💾 SIMPAN UPDATE & KIRIM WA KE SA", use_container_width=True):
@@ -1010,7 +1224,7 @@ def execute_form_logic(selected_nopol):
                         "Status Pembayaran OR": new_or,
                         "Kelengkapan Dokumen Asuransi": new_dok,
                         "Tanggal Terakhir Diupdate": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                        "Foto PKB": foto_final
+                        "Foto PKB": foto_final,
                     }
 
                     with st.spinner("Memperbarui database Google Sheets..."):
@@ -1019,12 +1233,22 @@ def execute_form_logic(selected_nopol):
                     if sukses:
                         kirim_urls = new_links if new_links else urls_lama
                         wa_err = send_auto_wa(
-                            selected_nopol, new_status, new_ket, kat_asli,
-                            nama_sa, kirim_urls, new_spk, new_or, new_dok, no_pkb=no_pkb
+                            selected_nopol,
+                            new_status,
+                            new_ket,
+                            kat_asli,
+                            nama_sa,
+                            kirim_urls,
+                            new_spk,
+                            new_or,
+                            new_dok,
+                            no_pkb=no_pkb,
                         )
                         if wa_err:
                             st.session_state["wa_errors"] = wa_err
-                            st.session_state["notif_sukses"] = f"Database {selected_nopol} diperbarui, namun notifikasi WA ke SA gagal."
+                            st.session_state["notif_sukses"] = (
+                                f"Database {selected_nopol} diperbarui, namun notifikasi WA ke SA gagal."
+                            )
                         else:
                             st.session_state["notif_sukses"] = (
                                 f"Database {selected_nopol} otomatis diperbarui & progress terkirim ke WA SA ({nama_sa})!"
@@ -1032,6 +1256,7 @@ def execute_form_logic(selected_nopol):
                         st.rerun()
                     else:
                         st.error(f"Gagal memperbarui database Google Sheets: {err_msg}")
+
 
 def render_update_form(kategori_filter):
     st.markdown(f"#### Pencarian Kendaraan WIP ({kategori_filter})")
@@ -1043,21 +1268,30 @@ def render_update_form(kategori_filter):
         st.info(f"Belum ada kendaraan aktif pada kategori {kategori_filter}.")
         return
     list_nopol = [n for n in df_kat["No Polisi"].dropna().unique().tolist() if n != "-"]
-    metode = st.radio("Metode:", ["Pilih dari List", "Ketik Manual"], key=f"rad_{kategori_filter}", horizontal=True)
+    metode = st.radio(
+        "Metode:",
+        ["Pilih dari List", "Ketik Manual"],
+        key=f"rad_{kategori_filter}",
+        horizontal=True,
+    )
     if metode == "Pilih dari List":
         sel = st.selectbox("Pilih No Polisi", [""] + list_nopol)
     else:
         sel = st.text_input("Ketik No Polisi").strip().upper()
     execute_form_logic(sel)
 
+
 # ==========================================
-# RENDER HALAMAN SESUAI MENU
+# 11. RENDER HALAMAN SESUAI MENU
 # ==========================================
 if menu_pilihan == "📊 SEMUA WIP":
     st.markdown("#### Database WIP Aktif (Real-Time Google Sheets)")
 
     if not df.empty and df_wip.empty and not df_selesai.empty:
-        st.info(f"Semua {len(df_selesai)} unit di sheet berstatus 'Selesai'. Buka menu **✅ RIWAYAT SELESAI** untuk melihatnya.")
+        st.info(
+            f"Semua {len(df_selesai)} unit di sheet berstatus 'Selesai'. "
+            "Buka menu **✅ RIWAYAT SELESAI** untuk melihatnya."
+        )
 
     f1, f2, f3 = st.columns([2, 1, 1])
     with f1:
@@ -1065,19 +1299,27 @@ if menu_pilihan == "📊 SEMUA WIP":
     with f2:
         f_kat = st.selectbox("Filter Kategori:", ["Semua", "General Repair", "Body Repair"])
     with f3:
-        sa_opts = ["Semua"] + sorted([
-            s for s in df_wip["Nama SA"].dropna().unique().tolist()
-            if str(s).strip() not in ["", "-"]
-        ]) if not df_wip.empty else ["Semua"]
+        sa_opts = (
+            ["Semua"]
+            + sorted(
+                [
+                    s
+                    for s in df_wip["Nama SA"].dropna().unique().tolist()
+                    if str(s).strip() not in ["", "-"]
+                ]
+            )
+            if not df_wip.empty
+            else ["Semua"]
+        )
         f_sa = st.selectbox("Filter SA:", sa_opts)
 
     df_disp = df_wip.copy()
     if not df_disp.empty:
         if cari:
             mask = (
-                df_disp["No Polisi"].astype(str).str.upper().str.contains(cari, na=False) |
-                df_disp["Nama Customer"].astype(str).str.upper().str.contains(cari, na=False) |
-                df_disp["No PKB"].astype(str).str.upper().str.contains(cari, na=False)
+                df_disp["No Polisi"].astype(str).str.upper().str.contains(cari, na=False)
+                | df_disp["Nama Customer"].astype(str).str.upper().str.contains(cari, na=False)
+                | df_disp["No PKB"].astype(str).str.upper().str.contains(cari, na=False)
             )
             df_disp = df_disp[mask]
         if f_kat != "Semua":
@@ -1086,25 +1328,46 @@ if menu_pilihan == "📊 SEMUA WIP":
             df_disp = df_disp[df_disp["Nama SA"] == f_sa]
 
     st.dataframe(
-        df_disp.style.map(style_umur_pkb, subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_disp.columns else []),
+        df_disp.style.map(
+            style_umur_pkb,
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_disp.columns else [],
+        ),
         use_container_width=True,
         hide_index=True,
-        column_config=get_col_configs(df_disp)
+        column_config=get_col_configs(df_disp),
     )
 
     cld_cfg = get_cloudinary_config()
     cld_belum_diisi = not cld_cfg["cloud_name"]
 
-    with st.expander("🔍 Diagnostik Koneksi & Pengaturan Cloud (Cloudinary + Google Sheets)", expanded=(df.empty or cld_belum_diisi)):
+    with st.expander(
+        "🔍 Diagnostik Koneksi & Pengaturan Cloud (Cloudinary + Google Sheets)",
+        expanded=(df.empty or cld_belum_diisi),
+    ):
         st.markdown("##### 1. Pengaturan Penyimpanan Foto Cloudinary")
         c_cld1, c_cld2 = st.columns(2)
         with c_cld1:
-            in_cloud_name = st.text_input("Cloudinary Cloud Name *:", value=cld_cfg["cloud_name"], placeholder="contoh: dso-karawaci")
-            in_upload_preset = st.text_input("Upload Preset (Mode Unsigned):", value=cld_cfg["upload_preset"], placeholder="contoh: pkb_unsigned")
+            in_cloud_name = st.text_input(
+                "Cloudinary Cloud Name *:",
+                value=cld_cfg["cloud_name"],
+                placeholder="contoh: dso-karawaci",
+            )
+            in_upload_preset = st.text_input(
+                "Upload Preset (Mode Unsigned):",
+                value=cld_cfg["upload_preset"],
+                placeholder="contoh: pkb_unsigned",
+            )
             in_folder = st.text_input("Nama Folder Cloudinary:", value=cld_cfg["folder"])
         with c_cld2:
-            in_api_key = st.text_input("Cloudinary API Key (Opsional jika Unsigned):", value=cld_cfg["api_key"])
-            in_api_secret = st.text_input("Cloudinary API Secret (Opsional jika Unsigned):", value=cld_cfg["api_secret"], type="password")
+            in_api_key = st.text_input(
+                "Cloudinary API Key (Opsional jika Unsigned):",
+                value=cld_cfg["api_key"],
+            )
+            in_api_secret = st.text_input(
+                "Cloudinary API Secret (Opsional jika Unsigned):",
+                value=cld_cfg["api_secret"],
+                type="password",
+            )
 
         b_cld1, b_cld2 = st.columns(2)
         with b_cld1:
@@ -1128,7 +1391,9 @@ if menu_pilihan == "📊 SEMUA WIP":
                     b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\xa8\x00\x00"
                     b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
                 )
-                url_tes, msg_tes = upload_bytes_to_cloudinary(test_png, "tes_koneksi_pkb.png", "image/png")
+                url_tes, msg_tes = upload_bytes_to_cloudinary(
+                    test_png, "tes_koneksi_pkb.png", "image/png"
+                )
                 if url_tes:
                     st.success(f"Upload Cloudinary Berhasil! Link: {url_tes}")
                 else:
@@ -1137,8 +1402,13 @@ if menu_pilihan == "📊 SEMUA WIP":
         st.markdown("---")
         st.markdown("##### 2. Diagnostik Koneksi Google Sheets")
         st.write(f"**Status Pembacaan:** {diag_info.get('status')}")
-        st.write(f"**Versi Apps Script Aktif:** `{diag_info.get('version')}` | **Tab Sheet Terbaca:** `{diag_info.get('sheet_name')}`")
-        st.write(f"**Total Baris Terbaca:** {len(df)} baris (Mentah: {diag_info.get('raw_count')} baris)")
+        st.write(
+            f"**Versi Apps Script Aktif:** `{diag_info.get('version')}` | "
+            f"**Tab Sheet Terbaca:** `{diag_info.get('sheet_name')}`"
+        )
+        st.write(
+            f"**Total Baris Terbaca:** {len(df)} baris (Mentah: {diag_info.get('raw_count')} baris)"
+        )
         st.write(f"**Kolom Asli di Sheet:** `{diag_info.get('raw_cols')}`")
 
         c_tab1, c_tab2 = st.columns([3, 1])
@@ -1147,7 +1417,11 @@ if menu_pilihan == "📊 SEMUA WIP":
         if curr_tab not in detected_sheets:
             detected_sheets = [curr_tab] + detected_sheets
         with c_tab1:
-            picked_tab = st.selectbox("Pilih Tab Sheet yang Dibaca:", detected_sheets, index=detected_sheets.index(curr_tab))
+            picked_tab = st.selectbox(
+                "Pilih Tab Sheet yang Dibaca:",
+                detected_sheets,
+                index=detected_sheets.index(curr_tab),
+            )
         with c_tab2:
             st.markdown("<br>", unsafe_allow_html=True)
             if st.button("📂 Muat Tab Ini", use_container_width=True):
@@ -1157,7 +1431,7 @@ if menu_pilihan == "📊 SEMUA WIP":
 
         new_url_input = st.text_input(
             "Web App URL Google Apps Script (/exec):",
-            value=get_apps_script_url()
+            value=get_apps_script_url(),
         )
         c_diag1, c_diag2 = st.columns(2)
         with c_diag1:
@@ -1188,10 +1462,19 @@ elif menu_pilihan == "📱 TAMPILAN MOBILE":
 
 elif menu_pilihan == "🛠️ ANTREAN GR":
     st.markdown("#### Daftar Antrean General Repair (GR)")
-    df_gr = df_wip[df_wip["Kategori"] == "General Repair"] if not df_wip.empty else pd.DataFrame(columns=STANDARD_COLUMNS)
+    df_gr = (
+        df_wip[df_wip["Kategori"] == "General Repair"]
+        if not df_wip.empty
+        else pd.DataFrame(columns=STANDARD_COLUMNS)
+    )
     st.dataframe(
-        df_gr.style.map(style_umur_pkb, subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_gr.columns else []),
-        use_container_width=True, hide_index=True, column_config=get_col_configs(df_gr)
+        df_gr.style.map(
+            style_umur_pkb,
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_gr.columns else [],
+        ),
+        use_container_width=True,
+        hide_index=True,
+        column_config=get_col_configs(df_gr),
     )
 
 elif menu_pilihan == "📝 UPDATE GR":
@@ -1199,10 +1482,19 @@ elif menu_pilihan == "📝 UPDATE GR":
 
 elif menu_pilihan == "🔨 ANTREAN BR":
     st.markdown("#### Daftar Antrean Body Repair (BR)")
-    df_br = df_wip[df_wip["Kategori"] == "Body Repair"] if not df_wip.empty else pd.DataFrame(columns=STANDARD_COLUMNS)
+    df_br = (
+        df_wip[df_wip["Kategori"] == "Body Repair"]
+        if not df_wip.empty
+        else pd.DataFrame(columns=STANDARD_COLUMNS)
+    )
     st.dataframe(
-        df_br.style.map(style_umur_pkb, subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_br.columns else []),
-        use_container_width=True, hide_index=True, column_config=get_col_configs(df_br)
+        df_br.style.map(
+            style_umur_pkb,
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_br.columns else [],
+        ),
+        use_container_width=True,
+        hide_index=True,
+        column_config=get_col_configs(df_br),
     )
 
 elif menu_pilihan == "📝 UPDATE BR":
@@ -1211,8 +1503,13 @@ elif menu_pilihan == "📝 UPDATE BR":
 elif menu_pilihan == "✅ RIWAYAT SELESAI":
     st.markdown("#### Riwayat Kendaraan Selesai")
     st.dataframe(
-        df_selesai.style.map(style_umur_pkb, subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_selesai.columns else []),
-        use_container_width=True, hide_index=True, column_config=get_col_configs(df_selesai)
+        df_selesai.style.map(
+            style_umur_pkb,
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_selesai.columns else [],
+        ),
+        use_container_width=True,
+        hide_index=True,
+        column_config=get_col_configs(df_selesai),
     )
 
 elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
@@ -1220,9 +1517,15 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
     with st.form("form_input_tamu", clear_on_submit=False):
         c1, c2 = st.columns(2)
         with c1:
-            no_pkb_baru = st.text_input("No PKB (Opsional, kosongkan jika belum ada)", value="BELUM ADA").strip().upper()
+            no_pkb_baru = (
+                st.text_input("No PKB (Opsional, kosongkan jika belum ada)", value="BELUM ADA")
+                .strip()
+                .upper()
+            )
             nopol_baru = st.text_input("No Polisi *").strip().upper()
-            nama_cust_baru = st.text_input("Nama Customer", value="TAMU / NON-PKB").strip().upper()
+            nama_cust_baru = (
+                st.text_input("Nama Customer", value="TAMU / NON-PKB").strip().upper()
+            )
             tipe_baru = st.text_input("Tipe Kendaraan *").strip()
             warna_baru = st.text_input("Warna Kendaraan").strip()
         with c2:
@@ -1234,7 +1537,7 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
             foto_barus = st.file_uploader(
                 "Upload Foto Kendaraan (Wajib untuk Body Repair)",
                 type=["jpg", "jpeg", "png"],
-                accept_multiple_files=True
+                accept_multiple_files=True,
             )
 
         if st.form_submit_button("💾 SIMPAN DATA KENDARAAN", use_container_width=True):
@@ -1257,7 +1560,11 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                                 break
                 if ok_up:
                     gab_tipe = f"{tipe_baru} ({warna_baru})" if warna_baru else tipe_baru
-                    status_awal = "Menunggu Pekerjaan" if kategori_baru == "General Repair" else "Antrian Pekerjaan"
+                    status_awal = (
+                        "Menunggu Pekerjaan"
+                        if kategori_baru == "General Repair"
+                        else "Antrian Pekerjaan"
+                    )
                     pkb_final = no_pkb_baru if no_pkb_baru else "BELUM ADA"
                     new_data = {
                         "No PKB": pkb_final,
@@ -1273,14 +1580,19 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
                         "Foto PKB": ", ".join(link_fotos) if link_fotos else "-",
                         "Status SPK Asuransi": "-",
                         "Status Pembayaran OR": "-",
-                        "Kelengkapan Dokumen Asuransi": "-"
+                        "Kelengkapan Dokumen Asuransi": "-",
                     }
                     with st.spinner("Menambahkan data ke Google Sheets..."):
                         sukses, err_msg = add_row_to_sheet(new_data)
                     if sukses:
                         wa_err = send_auto_wa(
-                            nopol_baru, status_awal, catatan_baru or "Unit Tamu Masuk",
-                            kategori_baru, nama_sa_final, link_fotos, no_pkb=pkb_final
+                            nopol_baru,
+                            status_awal,
+                            catatan_baru or "Unit Tamu Masuk",
+                            kategori_baru,
+                            nama_sa_final,
+                            link_fotos,
+                            no_pkb=pkb_final,
                         )
                         if wa_err:
                             st.session_state["wa_errors"] = wa_err
@@ -1293,10 +1605,24 @@ elif menu_pilihan == "➕ TAMBAH MOBIL TAMU":
 
     st.markdown("---")
     st.markdown("#### Riwayat Kendaraan Tamu (Input Manual)")
-    df_tamu = df[df["No PKB"] == "BELUM ADA"].copy() if not df.empty else pd.DataFrame(columns=STANDARD_COLUMNS)
+    df_tamu = (
+        df[df["No PKB"] == "BELUM ADA"].copy()
+        if not df.empty
+        else pd.DataFrame(columns=STANDARD_COLUMNS)
+    )
     kolom_tampil = [
-        "No Polisi", "Nama Customer", "Tipe Kendaraan", "Nama SA",
-        "Kategori", "Status Pekerjaan", "Keterangan Lanjutan",
-        "Tgl PKB", "Tanggal Terakhir Diupdate"
+        "No Polisi",
+        "Nama Customer",
+        "Tipe Kendaraan",
+        "Nama SA",
+        "Kategori",
+        "Status Pekerjaan",
+        "Keterangan Lanjutan",
+        "Tgl PKB",
+        "Tanggal Terakhir Diupdate",
     ]
-    st.dataframe(df_tamu[[c for c in kolom_tampil if c in df_tamu.columns]], use_container_width=True, hide_index=True)
+    st.dataframe(
+        df_tamu[[c for c in kolom_tampil if c in df_tamu.columns]],
+        use_container_width=True,
+        hide_index=True,
+    )
