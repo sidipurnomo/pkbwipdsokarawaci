@@ -4,6 +4,7 @@ import json
 import re
 import time
 import urllib.parse
+import zipfile
 from datetime import datetime
 
 import pandas as pd
@@ -22,7 +23,8 @@ except ImportError:
 # ==========================================
 SPREADSHEET_ID = "1SJCyPYrFiWSH1IPAD1wNpt1Sv-5UT4d3UneFaq-2HSI"
 
-DEFAULT_APPS_SCRIPT_URL = ("https://script.google.com/macros/s/AKfycbzBqJ3W1dHMu4QBTVhEmvdqRtUbt8V-o2Fsfjespi4GOMGOX2HfROi4QVJal6xmObEg/exec"
+DEFAULT_APPS_SCRIPT_URL = (
+    "https://script.google.com/macros/s/AKfycbzBqJ3W1dHMu4QBTVhEmvdqRtUbt8V-o2Fsfjespi4GOMGOX2HfROi4QVJal6xmObEg/exec"
 )
 
 # Kredensial Cloudinary (dapat juga diubah melalui menu Diagnostik Aplikasi)
@@ -206,14 +208,14 @@ st.markdown(
     """
     <style>
         .stApp { background-color: #f7fdf7 !important; }
-        div.stButton > button {
+        div.stButton > button, div.stDownloadButton > button {
             border-radius: 8px;
             border: 1px solid #4caf50;
             background-color: transparent;
             color: #2e7d32;
             font-weight: bold;
         }
-        div.stButton > button:hover {
+        div.stButton > button:hover, div.stDownloadButton > button:hover {
             background-color: #4caf50;
             color: white;
         }
@@ -269,6 +271,13 @@ def extract_html_error_detail(html_text):
     return f"{title}: {body_clean[:240]}" if body_clean else title
 
 
+def extract_photo_urls(foto_val):
+    raw = str(foto_val or "").strip()
+    if not raw or raw == "-":
+        return []
+    return [u.strip() for u in raw.split(",") if u.strip().startswith("http")]
+
+
 def format_cloud_image_url(url):
     u = str(url).strip()
     if "res.cloudinary.com" in u:
@@ -277,6 +286,47 @@ def format_cloud_image_url(url):
     if "drive.google.com" in u and m:
         return f"https://drive.google.com/thumbnail?id={m.group(1)}&sz=w1200"
     return u
+
+
+def get_direct_download_url(url):
+    u = str(url).strip()
+    if "res.cloudinary.com" in u and "/image/upload/" in u and "/fl_attachment" not in u:
+        return u.replace("/image/upload/", "/image/upload/fl_attachment/", 1)
+    m = re.search(r"(?:id=|/d/)([a-zA-Z0-9_-]{15,})", u)
+    if "drive.google.com" in u and m:
+        return f"https://drive.google.com/uc?export=download&id={m.group(1)}"
+    return u
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_image_bytes(url):
+    try:
+        target = format_cloud_image_url(url)
+        res = requests.get(target, timeout=15)
+        if res.status_code == 200 and res.content:
+            ctype = res.headers.get("Content-Type", "image/jpeg").lower()
+            ext = "png" if "png" in ctype else "jpg"
+            mime = "image/png" if ext == "png" else "image/jpeg"
+            return res.content, ext, mime
+    except Exception:
+        pass
+    return None, "jpg", "image/jpeg"
+
+
+def build_photos_zip(urls, nopol_clean, pkb_clean):
+    zip_buf = io.BytesIO()
+    added = 0
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for i, u in enumerate(urls):
+            img_bytes, ext, _ = fetch_image_bytes(u)
+            if img_bytes:
+                fname = f"Foto_{i + 1}_{nopol_clean}_{pkb_clean}.{ext}"
+                zf.writestr(fname, img_bytes)
+                added += 1
+    if added == 0:
+        return None
+    zip_buf.seek(0)
+    return zip_buf.getvalue()
 
 
 def normalize_kategori(row):
@@ -929,13 +979,76 @@ def style_umur_pkb(val):
 
 def get_col_configs(target_df):
     cfg = {}
+    if "Preview Foto" in target_df.columns:
+        cfg["Preview Foto"] = st.column_config.ImageColumn(
+            "Preview Foto", help="Thumbnail foto progress utama"
+        )
     if "Foto PKB" in target_df.columns:
-        cfg["Foto PKB"] = st.column_config.TextColumn("Foto Progress")
+        cfg["Foto PKB"] = st.column_config.TextColumn("Link Foto Progress")
     if "Progress (%)" in target_df.columns:
         cfg["Progress (%)"] = st.column_config.ProgressColumn(
             "Progress", format="%d%%", min_value=0, max_value=100
         )
     return cfg
+
+
+def render_vehicle_photo_gallery(row, row_idx):
+    nopol = str(row.get("No Polisi", "-")).strip()
+    no_pkb = str(row.get("No PKB", "-")).strip()
+    customer = str(row.get("Nama Customer", "-")).strip()
+    kategori = str(row.get("Kategori", "-")).strip()
+    status = str(row.get("Status Pekerjaan", "-")).strip()
+    nama_sa = str(row.get("Nama SA", "-")).strip()
+    last_upd = str(row.get("Tanggal Terakhir Diupdate", "-")).strip()
+    urls = extract_photo_urls(row.get("Foto PKB", "-"))
+
+    if not urls:
+        st.info(f"Unit **{nopol}** ({customer}) belum memiliki foto progress.")
+        return
+
+    nopol_clean = re.sub(r"[^A-Za-z0-9_-]+", "_", nopol) or "UNIT"
+    pkb_clean = re.sub(r"[^A-Za-z0-9_-]+", "_", no_pkb) or "PKB"
+
+    h_col1, h_col2 = st.columns([3, 1])
+    with h_col1:
+        st.markdown(
+            f"**{nopol}** — {customer} | PKB: `{no_pkb}` | **{kategori}** ({status}) | "
+            f"SA: `{nama_sa}` | Update: `{last_upd}`"
+        )
+    with h_col2:
+        if len(urls) > 1:
+            zip_bytes = build_photos_zip(urls, nopol_clean, pkb_clean)
+            if zip_bytes:
+                st.download_button(
+                    label=f"📦 Download Semua ({len(urls)} Foto ZIP)",
+                    data=zip_bytes,
+                    file_name=f"Foto_WIP_{nopol_clean}_{pkb_clean}.zip",
+                    mime="application/zip",
+                    key=f"dl_zip_wip_{row_idx}",
+                    use_container_width=True,
+                )
+
+    cols = st.columns(min(len(urls), 4))
+    for i, raw_url in enumerate(urls):
+        preview_url = format_cloud_image_url(raw_url)
+        direct_dl_url = get_direct_download_url(raw_url)
+        with cols[i % 4]:
+            st.image(
+                preview_url,
+                caption=f"Foto {i + 1} - {nopol}",
+                use_container_width=True,
+            )
+            img_bytes, ext, mime = fetch_image_bytes(raw_url)
+            if img_bytes:
+                st.download_button(
+                    label=f"⬇️ Download Foto {i + 1}",
+                    data=img_bytes,
+                    file_name=f"Foto_{i + 1}_{nopol_clean}_{pkb_clean}.{ext}",
+                    mime=mime,
+                    key=f"dl_foto_wip_{row_idx}_{i}",
+                    use_container_width=True,
+                )
+            st.markdown(f"[🔗 Buka / Unduh Ukuran Penuh ({i + 1})]({direct_dl_url})")
 
 
 # ==========================================
@@ -1011,6 +1124,7 @@ with st.sidebar:
     st.markdown("---")
     if st.button("🔄 REFRESH DATA DARI CLOUD", use_container_width=True):
         load_data.clear()
+        fetch_image_bytes.clear()
         st.rerun()
     if st.button("LOGOUT", use_container_width=True):
         st.session_state["logged_in"] = False
@@ -1170,12 +1284,7 @@ def execute_form_logic(selected_nopol):
             new_spk, new_or, new_dok = "-", "-", "-"
 
         st.markdown("---")
-        foto_lama = str(row.get("Foto PKB", "-")).strip()
-        urls_lama = (
-            [u.strip() for u in foto_lama.split(",") if u.strip().startswith("http")]
-            if foto_lama != "-"
-            else []
-        )
+        urls_lama = extract_photo_urls(row.get("Foto PKB", "-"))
         if urls_lama:
             st.caption("Foto Progress Sebelumnya:")
             cols = st.columns(min(len(urls_lama), 4))
@@ -1325,15 +1434,73 @@ if menu_pilihan == "📊 SEMUA WIP":
         if f_sa != "Semua":
             df_disp = df_disp[df_disp["Nama SA"] == f_sa]
 
+    # Tambahkan kolom thumbnail preview foto langsung di tabel
+    df_table = df_disp.copy()
+    if not df_table.empty and "Foto PKB" in df_table.columns:
+        def _first_thumb(val):
+            urls = extract_photo_urls(val)
+            return format_cloud_image_url(urls[0]) if urls else None
+
+        preview_series = df_table["Foto PKB"].apply(_first_thumb)
+        foto_idx = list(df_table.columns).index("Foto PKB")
+        df_table.insert(foto_idx, "Preview Foto", preview_series)
+
     st.dataframe(
-        df_disp.style.map(
+        df_table.style.map(
             style_umur_pkb,
-            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_disp.columns else [],
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_table.columns else [],
         ),
         use_container_width=True,
         hide_index=True,
-        column_config=get_col_configs(df_disp),
+        column_config=get_col_configs(df_table),
     )
+
+    # ==========================================
+    # GALERI PREVIEW & DOWNLOAD FOTO PROGRESS
+    # ==========================================
+    st.markdown("---")
+    st.markdown("#### 🖼️ Preview & Download Foto Progress")
+
+    rows_with_photos = []
+    if not df_disp.empty and "Foto PKB" in df_disp.columns:
+        for idx, r in df_disp.iterrows():
+            urls = extract_photo_urls(r.get("Foto PKB", "-"))
+            if urls:
+                label = (
+                    f"{r.get('No Polisi', '-')} | {r.get('Nama Customer', '-')} | "
+                    f"PKB: {r.get('No PKB', '-')} ({len(urls)} Foto)"
+                )
+                rows_with_photos.append((label, idx, r))
+
+    if rows_with_photos:
+        p_col1, p_col2 = st.columns([3, 1])
+        with p_col1:
+            photo_labels = [item[0] for item in rows_with_photos]
+            selected_photo_label = st.selectbox(
+                f"Pilih Kendaraan Berfoto ({len(rows_with_photos)} Unit):",
+                photo_labels,
+                key="sel_preview_foto_wip",
+            )
+        with p_col2:
+            st.markdown("<br>", unsafe_allow_html=True)
+            tampilkan_semua_foto = st.checkbox(
+                "Tampilkan Semua Unit Berfoto",
+                value=False,
+                key="chk_all_photos_wip",
+            )
+
+        if tampilkan_semua_foto:
+            for _, idx, r in rows_with_photos:
+                with st.container(border=True):
+                    render_vehicle_photo_gallery(r, idx)
+        else:
+            for label, idx, r in rows_with_photos:
+                if label == selected_photo_label:
+                    with st.container(border=True):
+                        render_vehicle_photo_gallery(r, idx)
+                    break
+    else:
+        st.info("Belum ada kendaraan dengan lampiran foto pada hasil filter saat ini.")
 
     cld_cfg = get_cloudinary_config()
     cld_belum_diisi = not cld_cfg["cloud_name"]
