@@ -52,6 +52,8 @@ WA_SA_BR_FALLBACK = ["6287774134574"]
 WA_SA_GR_FALLBACK = ["6287774134574"]
 WA_ADMIN_PART = ["6289630028860", "6285888874700"]
 
+# Nama Asuransi ditambahkan di urutan paling akhir agar tidak menggeser urutan
+# kolom lama (A-P) pada Google Sheets saat add_row berbasis array values.
 STANDARD_COLUMNS = [
     "No PKB",
     "Tipe Kendaraan",
@@ -69,7 +71,110 @@ STANDARD_COLUMNS = [
     "Kelengkapan Dokumen Asuransi",
     "No Telp Customer",
     "Jenis Tamu",
+    "Nama Asuransi",
 ]
+
+# Kolom khusus kendaraan tamu yang disembunyikan pada tabel dashboard utama
+# (tetap tersedia di database & menu TAMBAH MOBIL TAMU)
+GUEST_ONLY_COLUMNS = ["No Telp Customer", "Jenis Tamu"]
+
+# Urutan kolom tampilan dashboard agar Progress (%) berdampingan dengan Status Pekerjaan
+# dan Nama Asuransi berdampingan dengan kolom administrasi asuransi lainnya.
+DASHBOARD_COLUMNS_ORDER = [
+    "No PKB",
+    "Tipe Kendaraan",
+    "No Polisi",
+    "Nama Customer",
+    "Kategori",
+    "Status Pekerjaan",
+    "Progress (%)",
+    "Nama SA",
+    "Tgl PKB",
+    "Umur PKB (Hari)",
+    "Tanggal Terakhir Diupdate",
+    "Keterangan Lanjutan",
+    "Preview Foto",
+    "Foto PKB",
+    "Nama Asuransi",
+    "Status SPK Asuransi",
+    "Status Pembayaran OR",
+    "Kelengkapan Dokumen Asuransi",
+]
+
+# ==========================================
+# SINGLE SOURCE OF TRUTH: STATUS & PROGRESS (%)
+# ==========================================
+STATUS_PROGRESS_GR = {
+    "Menunggu Pekerjaan": 10,
+    "Menunggu Part": 50,
+    "Sedang Dikerjakan": 60,
+    "Quality Control": 90,
+    "Selesai": 100,
+}
+
+STATUS_PROGRESS_BR = {
+    "Antrian Pekerjaan": 10,
+    "Bongkar": 20,
+    "Ketok / Las": 30,
+    "Dempul": 40,
+    "Epoxy": 50,
+    "Pengecatan / Oven": 60,
+    "Poles": 70,
+    "Perakitan / Pemasangan": 80,
+    "Menunggu Part": 50,
+    "Quality Control": 90,
+    "Selesai": 100,
+}
+
+STATUS_PROGRESS_SAP = {
+    "WIP": 30,
+    "PCON": 50,
+    "CONF": 70,
+    "REL": 85,
+    "COMP": 90,
+    "CLSD": 100,
+    "CLOSED": 100,
+    "DONE": 100,
+}
+
+STATUS_DONE_SET = {
+    "selesai",
+    "done",
+    "closed",
+    "clsd",
+    "finish",
+    "finished",
+    "sudah selesai",
+    "selesai dikerjakan",
+}
+
+DEFAULT_ASURANSI_OPTIONS = [
+    "Asuransi Astra (Garda Oto)",
+    "Adira / Autocillin (Zurich)",
+    "Allianz",
+    "Asuransi Sinar Mas",
+    "Sompo Insurance",
+    "Tokio Marine",
+    "BCA Insurance",
+    "BRI Insurance",
+    "Mandiri AXA",
+    "Mega Insurance",
+    "Asuransi Central Asia (ACA)",
+    "Lippo General Insurance",
+    "Asuransi Ramayana",
+    "MSIG Indonesia",
+    "Tugu Insurance",
+    "Malacca Trust",
+    "Raksa Pratikara",
+    "Asuransi Bintang",
+    "Pan Pacific Insurance",
+    "Chubb General Insurance",
+    "LAINNYA (Ketik Manual)",
+]
+
+OPSI_SPK_ASURANSI = ["-", "Menunggu SPK", "SPK Turun", "Revisi SPK"]
+OPSI_PEMBAYARAN_OR = ["-", "Belum Bayar OR", "Sudah Bayar OR"]
+OPSI_DOKUMEN_ASURANSI = ["-", "Dokumen Belum Lengkap", "Dokumen Lengkap"]
 
 COLUMN_ALIASES = {
     "no pkb": "No PKB",
@@ -152,10 +257,18 @@ COLUMN_ALIASES = {
     "foto": "Foto PKB",
     "link foto": "Foto PKB",
     "dokumentasi": "Foto PKB",
+    "nama asuransi": "Nama Asuransi",
+    "asuransi": "Nama Asuransi",
+    "pihak asuransi": "Nama Asuransi",
+    "perusahaan asuransi": "Nama Asuransi",
+    "nama insurance": "Nama Asuransi",
+    "insurance": "Nama Asuransi",
     "status spk asuransi": "Status SPK Asuransi",
     "status spk": "Status SPK Asuransi",
+    "status asuransi": "Status SPK Asuransi",
     "spk": "Status SPK Asuransi",
     "status pembayaran or": "Status Pembayaran OR",
+    "status pembayaran": "Status Pembayaran OR",
     "pembayaran or": "Status Pembayaran OR",
     "status or": "Status Pembayaran OR",
     "kelengkapan dokumen asuransi": "Kelengkapan Dokumen Asuransi",
@@ -355,6 +468,15 @@ st.markdown(
             color: #33691e;
             font-size: 13px;
         }
+        .summary-preview-box {
+            background-color: #f1f8e9;
+            border: 1px solid #c5e1a5;
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 10px;
+            font-size: 13px;
+            color: #1b5e20;
+        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -364,6 +486,15 @@ st.markdown(
 # ==========================================
 # 4. FUNGSI UTILITAS & NORMALISASI DATA
 # ==========================================
+def clean_cell_value(val, fallback="-"):
+    if val is None:
+        return fallback
+    s = str(val).strip()
+    if s.lower() in {"", "none", "nan", "null"}:
+        return fallback
+    return s
+
+
 def extract_html_error_detail(html_text):
     title_m = re.search(r"<title>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
     title = title_m.group(1).strip() if title_m else "Error"
@@ -482,45 +613,164 @@ def normalize_kategori(row):
     return "General Repair"
 
 
+def clean_status_key(status):
+    s = clean_cell_value(status, fallback="").lower()
+    if not s or s == "-":
+        return ""
+    s = re.sub(r"\(\s*\d+\s*%?\s*\)$", "", s).strip()
+    s = re.sub(r"\s*[/&]\s*", " / ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def is_status_done(status):
+    st_key = clean_status_key(status)
+    if not st_key:
+        return False
+    return st_key in STATUS_DONE_SET or st_key.startswith("selesai ")
+
+
+def _build_normalized_status_map(progress_dict):
+    return {clean_status_key(k): (k, v) for k, v in progress_dict.items()}
+
+
+_NORM_GR_MAP = _build_normalized_status_map(STATUS_PROGRESS_GR)
+_NORM_BR_MAP = _build_normalized_status_map(STATUS_PROGRESS_BR)
+_NORM_SAP_MAP = _build_normalized_status_map(STATUS_PROGRESS_SAP)
+
+
+def find_canonical_status(status, kategori):
+    """Mengembalikan nama status baku jika cocok (case & spasi toleran)."""
+    st_key = clean_status_key(status)
+    if not st_key:
+        return "-"
+
+    kat_up = str(kategori or "").strip().lower()
+    primary_map = _NORM_BR_MAP if kat_up in ["body repair", "br"] else _NORM_GR_MAP
+    other_map = _NORM_GR_MAP if kat_up in ["body repair", "br"] else _NORM_BR_MAP
+
+    if st_key in primary_map:
+        return primary_map[st_key][0]
+    if is_status_done(st_key):
+        return "Selesai"
+    if st_key in _NORM_SAP_MAP:
+        return _NORM_SAP_MAP[st_key][0]
+    if st_key in other_map:
+        return other_map[st_key][0]
+
+    # Alias ejaan umum agar sinkron dengan status dropdown
+    if "menunggu part" in st_key or "tunggu part" in st_key or "waiting part" in st_key or "indent part" in st_key:
+        return "Menunggu Part"
+    if "antre" in st_key or "antri" in st_key or "queue" in st_key:
+        return "Antrian Pekerjaan" if kat_up in ["body repair", "br"] else "Menunggu Pekerjaan"
+    if "menunggu pekerjaan" in st_key:
+        return "Antrian Pekerjaan" if kat_up in ["body repair", "br"] else "Menunggu Pekerjaan"
+    if "bongkar" in st_key:
+        return "Bongkar"
+    if "ketok" in st_key or re.search(r"\blas\b", st_key):
+        return "Ketok / Las"
+    if "dempul" in st_key:
+        return "Dempul"
+    if "epoxy" in st_key or "epoksi" in st_key:
+        return "Epoxy"
+    if "pengecatan" in st_key or "oven" in st_key or "paint" in st_key or re.search(r"\bcat\b", st_key):
+        return "Pengecatan / Oven"
+    if "poles" in st_key or "polish" in st_key:
+        return "Poles"
+    if "perakitan" in st_key or "rakit" in st_key or "pemasangan" in st_key or "assembly" in st_key:
+        return "Perakitan / Pemasangan"
+    if "quality control" in st_key or re.search(r"\bqc\b", st_key) or "finishing" in st_key:
+        return "Quality Control"
+    if "sedang dikerjakan" in st_key or "dikerjakan" in st_key or "on progress" in st_key or "in progress" in st_key:
+        return "Sedang Dikerjakan"
+
+    return clean_cell_value(status, fallback="-")
+
+
 def hitung_progress(kategori, status):
-    st_up = str(status).strip().lower()
-    kat_up = str(kategori).strip().lower()
+    st_key = clean_status_key(status)
+    if not st_key:
+        return 0
 
-    if st_up in ["selesai", "done", "closed"]:
+    if is_status_done(st_key):
         return 100
-    if st_up == "menunggu part":
-        return 50
-    if st_up in ["quality control", "comp"]:
-        return 90
-    if st_up == "rel":
-        return 85
-    if st_up == "conf":
-        return 70
-    if st_up == "pcon":
-        return 50
-    if st_up == "wip":
-        return 30
 
-    if kat_up in ["general repair", "gr"]:
-        if st_up == "menunggu pekerjaan":
-            return 10
-        if st_up == "sedang dikerjakan":
-            return 60
-    elif kat_up in ["body repair", "br"]:
-        br_steps = [
-            "antrian pekerjaan",
-            "bongkar",
-            "ketok / las",
-            "dempul",
-            "epoxy",
-            "pengecatan / oven",
-            "poles",
-            "perakitan / pemasangan",
-        ]
-        if st_up in br_steps:
-            return int(((br_steps.index(st_up) + 1) / len(br_steps)) * 85)
+    # Jika pengguna menuliskan angka persentase eksplisit (mis. "75%")
+    m_pct = re.fullmatch(r"(\d{1,3})\s*%", st_key)
+    if m_pct:
+        return max(0, min(100, int(m_pct.group(1))))
+
+    kat_up = str(kategori or "").strip().lower()
+    primary_map = _NORM_BR_MAP if kat_up in ["body repair", "br"] else _NORM_GR_MAP
+    other_map = _NORM_GR_MAP if kat_up in ["body repair", "br"] else _NORM_BR_MAP
+
+    if st_key in primary_map:
+        return int(primary_map[st_key][1])
+    if st_key in _NORM_SAP_MAP:
+        return int(_NORM_SAP_MAP[st_key][1])
+    if st_key in other_map:
+        return int(other_map[st_key][1])
+
+    canonical = find_canonical_status(status, kategori)
+    canon_key = clean_status_key(canonical)
+    if canon_key in primary_map:
+        return int(primary_map[canon_key][1])
+    if canon_key in _NORM_SAP_MAP:
+        return int(_NORM_SAP_MAP[canon_key][1])
+    if canon_key in other_map:
+        return int(other_map[canon_key][1])
+
+    # Fallback tahapan umum
+    if "menunggu" in st_key or "waiting" in st_key or "open" in st_key or "estimasi" in st_key:
+        return 10
+    if "proses" in st_key or "kerja" in st_key:
+        return 60
+    if "cuci" in st_key or "test" in st_key:
+        return 90
 
     return 0
+
+
+def build_options_and_index(base_options, current_value, insert_before=None):
+    """Menyusun opsi selectbox secara toleran huruf besar/kecil tanpa menghilangkan nilai lama di Sheet."""
+    options = list(base_options)
+    curr_clean = clean_cell_value(current_value, fallback="-")
+
+    if curr_clean == "-":
+        return options, 0 if "-" in options else 0
+
+    lower_map = {str(opt).strip().lower(): i for i, opt in enumerate(options)}
+    curr_low = curr_clean.lower()
+    if curr_low in lower_map:
+        return options, lower_map[curr_low]
+
+    if insert_before and insert_before in options:
+        pos = options.index(insert_before)
+        options.insert(pos, curr_clean)
+        return options, pos
+
+    options.append(curr_clean)
+    return options, len(options) - 1
+
+
+def build_status_options(base_options, current_status, kategori):
+    """Menjaga kesinkronan opsi status dropdown dengan status yang sudah ada di Google Sheets."""
+    options = list(base_options)
+    curr_clean = clean_cell_value(current_status, fallback="-")
+    if curr_clean == "-":
+        return options, 0
+
+    canonical = find_canonical_status(curr_clean, kategori)
+    lower_map = {opt.strip().lower(): i for i, opt in enumerate(options)}
+
+    if canonical.strip().lower() in lower_map:
+        return options, lower_map[canonical.strip().lower()]
+    if curr_clean.lower() in lower_map:
+        return options, lower_map[curr_clean.lower()]
+
+    # Pertahankan status lama (mis. kode SAP seperti REL/CONF/WIP) agar tidak ter-reset saat update asuransi saja
+    options.insert(0, curr_clean)
+    return options, 0
 
 
 def clean_header_key(col_name):
@@ -530,6 +780,10 @@ def clean_header_key(col_name):
 def _fuzzy_map_column(key):
     if key in COLUMN_ALIASES:
         return COLUMN_ALIASES[key]
+    if "progress" in key and "%" in key:
+        return None
+    if "persentase" in key or "percent" in key:
+        return None
     if "pkb" in key or re.search(r"\bwo\b", key):
         return "No PKB"
     if "polisi" in key or "nopol" in key or "plat" in key:
@@ -546,11 +800,17 @@ def _fuzzy_map_column(key):
         return "Nama SA"
     if "kategori" in key or "jenis" in key or "divisi" in key:
         return "Kategori"
-    if "status" in key or "progress" in key:
-        if "spk" in key:
-            return "Status SPK Asuransi"
-        if "or" in key:
-            return "Status Pembayaran OR"
+    if "dokumen" in key:
+        return "Kelengkapan Dokumen Asuransi"
+    if "spk" in key:
+        return "Status SPK Asuransi"
+    if "pembayaran" in key or ("status" in key and re.search(r"\bor\b", key)):
+        return "Status Pembayaran OR"
+    if "status" in key and "asuransi" in key:
+        return "Status SPK Asuransi"
+    if "asuransi" in key or "insurance" in key:
+        return "Nama Asuransi"
+    if "status" in key or key == "progress" or "status progress" in key:
         return "Status Pekerjaan"
     if "tgl" in key or "tanggal" in key:
         if "update" in key:
@@ -560,8 +820,6 @@ def _fuzzy_map_column(key):
         return "Foto PKB"
     if "keterangan" in key or "catatan" in key or "keluhan" in key:
         return "Keterangan Lanjutan"
-    if "dokumen" in key:
-        return "Kelengkapan Dokumen Asuransi"
     return None
 
 
@@ -569,6 +827,9 @@ def normalize_columns(df):
     rename_map = {}
     used_targets = set()
     for col in df.columns:
+        raw_low = str(col).strip().lower()
+        if "%" in raw_low and ("progress" in raw_low or "persen" in raw_low):
+            continue
         key = clean_header_key(col)
         target = _fuzzy_map_column(key)
         if target and target not in used_targets:
@@ -677,6 +938,23 @@ def _parse_tgl_pkb(tgl_series):
     return pd.Series(0, index=tgl_series.index, dtype=int), tgl_series
 
 
+def prepare_dashboard_df(source_df, include_preview=False):
+    """Menyusun kolom tabel dashboard tanpa kolom kendaraan tamu dan dengan urutan rapi."""
+    df_out = source_df.copy()
+    df_out = df_out.drop(columns=GUEST_ONLY_COLUMNS, errors="ignore")
+
+    if include_preview and not df_out.empty and "Foto PKB" in df_out.columns:
+        def _first_thumb(val):
+            urls = extract_photo_urls(val)
+            return format_cloud_image_url(urls[0]) if urls else None
+
+        df_out["Preview Foto"] = df_out["Foto PKB"].apply(_first_thumb)
+
+    ordered_cols = [c for c in DASHBOARD_COLUMNS_ORDER if c in df_out.columns]
+    extra_cols = [c for c in df_out.columns if c not in ordered_cols]
+    return df_out[ordered_cols + extra_cols]
+
+
 # ==========================================
 # 5. INTEGRASI GOOGLE SHEETS & APPS SCRIPT
 # ==========================================
@@ -756,7 +1034,8 @@ def fetch_sheet_csv_fallback(sheet_tab="DATABASE"):
 
 @st.cache_data(ttl=15)
 def load_data(script_url, sheet_tab="DATABASE"):
-    empty_df = pd.DataFrame(columns=STANDARD_COLUMNS)
+    empty_cols = list(STANDARD_COLUMNS) + ["Umur PKB (Hari)", "Progress (%)"]
+    empty_df = pd.DataFrame(columns=empty_cols)
     diag = {
         "status": "Belum terhubung",
         "version": "-",
@@ -821,11 +1100,7 @@ def load_data(script_url, sheet_tab="DATABASE"):
         df = df.drop(columns=legacy_action_cols, errors="ignore")
 
         for col in df.columns:
-            df[col] = df[col].apply(
-                lambda v: "-"
-                if v is None or str(v).strip() in ["", "None", "nan", "NaN", "null"]
-                else str(v).strip()
-            )
+            df[col] = df[col].apply(lambda v: clean_cell_value(v, fallback="-"))
 
         diag["raw_kat_sample"] = df["Kategori"].unique().tolist()[:10]
 
@@ -867,15 +1142,19 @@ def load_data(script_url, sheet_tab="DATABASE"):
 
         df["Umur PKB (Hari)"], df["Tgl PKB"] = _parse_tgl_pkb(df["Tgl PKB"])
 
-        cols = list(df.columns)
-        cols.remove("Umur PKB (Hari)")
-        cols.insert(cols.index("Tgl PKB") + 1, "Umur PKB (Hari)")
-        df = df[cols]
-
+        # Selalu hitung ulang Progress (%) dari Kategori + Status Pekerjaan agar selalu sinkron
         df["Progress (%)"] = df.apply(
             lambda r: hitung_progress(r["Kategori"], r["Status Pekerjaan"]),
             axis=1,
-        )
+        ).astype(int)
+
+        cols = list(df.columns)
+        cols.remove("Umur PKB (Hari)")
+        cols.insert(cols.index("Tgl PKB") + 1, "Umur PKB (Hari)")
+        cols.remove("Progress (%)")
+        cols.insert(cols.index("Status Pekerjaan") + 1, "Progress (%)")
+        df = df[cols]
+
         return df, diag
     except Exception as e:
         diag["status"] = f"Exception: {e}"
@@ -1054,6 +1333,43 @@ def resolve_sa_wa(nama_sa, kategori):
     return list(WA_SA_GR_FALLBACK)
 
 
+def build_wa_message(
+    nopol,
+    status,
+    catatan,
+    kategori,
+    nama_sa,
+    spk="-",
+    status_or="-",
+    dok="-",
+    no_pkb="-",
+    no_telp="-",
+    jenis_tamu="-",
+    nama_asuransi="-",
+):
+    progress_pct = hitung_progress(kategori, status)
+    pesan = (
+        f"*UPDATE PROGRESS KENDARAAN*\n\n"
+        f"No PKB: {no_pkb}\n"
+        f"No Polisi: {nopol}\n"
+        f"SA: {nama_sa}\n"
+        f"Kategori: {kategori}\n"
+        f"Status: *{status}* ({progress_pct}%)\n"
+        f"Catatan: {catatan}"
+    )
+    if jenis_tamu != "-" or no_telp != "-":
+        pesan += f"\nJenis Tamu: {jenis_tamu}\nNo Telp Customer: {no_telp}"
+    if any(str(v).strip() not in ["", "-"] for v in (nama_asuransi, spk, status_or, dok)):
+        pesan += (
+            f"\n\n*Data Asuransi:*\n"
+            f"Nama Asuransi: {nama_asuransi}\n"
+            f"SPK: {spk}\n"
+            f"Bayar OR: {status_or}\n"
+            f"Dokumen: {dok}"
+        )
+    return pesan
+
+
 def send_auto_wa(
     nopol,
     status,
@@ -1067,9 +1383,10 @@ def send_auto_wa(
     no_pkb="-",
     no_telp="-",
     jenis_tamu="-",
+    nama_asuransi="-",
 ):
     target_wa = resolve_sa_wa(nama_sa, kategori)
-    if status == "Menunggu Part":
+    if clean_status_key(status) == "menunggu part":
         target_wa.extend(WA_ADMIN_PART)
 
     target_wa = list(dict.fromkeys([num.strip() for num in target_wa if str(num).strip()]))
@@ -1079,19 +1396,20 @@ def send_auto_wa(
         wa_errors.append(f"Tidak ada nomor WA tujuan untuk SA '{nama_sa}'.")
         return wa_errors
 
-    pesan = (
-        f"*UPDATE PROGRESS KENDARAAN*\n\n"
-        f"No PKB: {no_pkb}\n"
-        f"No Polisi: {nopol}\n"
-        f"SA: {nama_sa}\n"
-        f"Kategori: {kategori}\n"
-        f"Status: *{status}*\n"
-        f"Catatan: {catatan}"
+    pesan = build_wa_message(
+        nopol=nopol,
+        status=status,
+        catatan=catatan,
+        kategori=kategori,
+        nama_sa=nama_sa,
+        spk=spk,
+        status_or=status_or,
+        dok=dok,
+        no_pkb=no_pkb,
+        no_telp=no_telp,
+        jenis_tamu=jenis_tamu,
+        nama_asuransi=nama_asuransi,
     )
-    if jenis_tamu != "-" or no_telp != "-":
-        pesan += f"\nJenis Tamu: {jenis_tamu}\nNo Telp Customer: {no_telp}"
-    if spk != "-" or status_or != "-" or dok != "-":
-        pesan += f"\n\n*Data Asuransi:*\nSPK: {spk}\nBayar OR: {status_or}\nDokumen: {dok}"
 
     headers = {"Content-Type": "application/json"}
     base_url = f"{GREEN_API_HOST.rstrip('/')}/waInstance{GREEN_API_ID_INSTANCE}"
@@ -1147,6 +1465,16 @@ def get_col_configs(target_df):
     if "Progress (%)" in target_df.columns:
         cfg["Progress (%)"] = st.column_config.ProgressColumn(
             "Progress", format="%d%%", min_value=0, max_value=100
+        )
+    if "Nama Asuransi" in target_df.columns:
+        cfg["Nama Asuransi"] = st.column_config.TextColumn("Nama Asuransi")
+    if "Status SPK Asuransi" in target_df.columns:
+        cfg["Status SPK Asuransi"] = st.column_config.TextColumn("Status SPK Asuransi")
+    if "Status Pembayaran OR" in target_df.columns:
+        cfg["Status Pembayaran OR"] = st.column_config.TextColumn("Status Pembayaran OR")
+    if "Kelengkapan Dokumen Asuransi" in target_df.columns:
+        cfg["Kelengkapan Dokumen Asuransi"] = st.column_config.TextColumn(
+            "Kelengkapan Dokumen Asuransi"
         )
     return cfg
 
@@ -1295,13 +1623,12 @@ df, diag_info = load_data(
 st.session_state["df_data"] = df
 
 if not df.empty:
-    status_series = df["Status Pekerjaan"].astype(str).str.strip().str.lower()
-    is_done = status_series.isin(["selesai", "done", "closed"])
+    is_done = df["Status Pekerjaan"].apply(is_status_done)
     df_wip = df[~is_done].copy()
     df_selesai = df[is_done].copy()
 else:
     df_wip = df.copy()
-    df_selesai = pd.DataFrame(columns=STANDARD_COLUMNS)
+    df_selesai = pd.DataFrame(columns=list(STANDARD_COLUMNS) + ["Umur PKB (Hari)", "Progress (%)"])
 
 current_page_meta = PAGE_MAP.get(active_page, PAGES[0])
 
@@ -1378,12 +1705,20 @@ def execute_form_logic(selected_nopol):
     kat_asli = row.get("Kategori", "General Repair")
     nama_sa = str(row.get("Nama SA", "-"))
     no_pkb = str(row.get("No PKB", "-"))
+    curr_status = clean_cell_value(row.get("Status Pekerjaan", "-"), fallback="-")
+    curr_prog = hitung_progress(kat_asli, curr_status)
+    curr_nama_asuransi = clean_cell_value(row.get("Nama Asuransi", "-"), fallback="-")
+    curr_spk = clean_cell_value(row.get("Status SPK Asuransi", "-"), fallback="-")
+    curr_or = clean_cell_value(row.get("Status Pembayaran OR", "-"), fallback="-")
+    curr_dok = clean_cell_value(row.get("Kelengkapan Dokumen Asuransi", "-"), fallback="-")
     target_wa_preview = ", ".join(resolve_sa_wa(nama_sa, kat_asli))
+
+    widget_ns = f"{sanitize_filename_part(selected_nopol)}_{target_idx}"
 
     st.success(
         f"**{row.get('Nama Customer', '-')}** | {selected_nopol} | No PKB: **{no_pkb}** | "
         f"Kategori: **{kat_asli}** | SA: **{nama_sa}** (WA Otomatis: `{target_wa_preview}`) | "
-        f"{row.get('Tipe Kendaraan', '-')}"
+        f"{row.get('Tipe Kendaraan', '-')} | Progress Saat Ini: **{curr_prog}%**"
     )
 
     if kat_asli == "Body Repair":
@@ -1391,68 +1726,144 @@ def execute_form_logic(selected_nopol):
             "⚠️ Pekerjaan **Body Repair** wajib melampirkan foto progress terbaru setiap kali melakukan update."
         )
 
-    with st.form(f"form_update_{selected_nopol}_{target_idx}", clear_on_submit=False):
-        opsi_status = [
-            "Menunggu Pekerjaan",
-            "Sedang Dikerjakan",
-            "Menunggu Part",
-            "Quality Control",
-            "Selesai",
-        ]
-        if kat_asli == "Body Repair":
-            opsi_status = [
-                "Antrian Pekerjaan",
-                "Bongkar",
-                "Ketok / Las",
-                "Dempul",
-                "Epoxy",
-                "Pengecatan / Oven",
-                "Poles",
-                "Perakitan / Pemasangan",
-                "Menunggu Part",
-                "Quality Control",
-                "Selesai",
-            ]
-
-        curr_status = str(row.get("Status Pekerjaan", ""))
-        idx = opsi_status.index(curr_status) if curr_status in opsi_status else 0
-
-        new_status = st.selectbox("Progress Pekerjaan:", opsi_status, index=idx)
-        new_ket = st.text_area("Catatan Tambahan:", value=str(row.get("Keterangan Lanjutan", "-")))
+    # Kontrol interaktif diletakkan di luar st.form agar perubahan status langsung menyinkronkan
+    # persentase progress dan centang "Pelanggan Asuransi" langsung membuka seluruh menu asuransi.
+    with st.container(border=True):
+        st.markdown("##### 1. Progress Pekerjaan")
+        base_opsi_status = (
+            list(STATUS_PROGRESS_BR.keys())
+            if kat_asli == "Body Repair"
+            else list(STATUS_PROGRESS_GR.keys())
+        )
+        opsi_status, status_idx = build_status_options(base_opsi_status, curr_status, kat_asli)
+        new_status = st.selectbox(
+            "Progress Pekerjaan:",
+            opsi_status,
+            index=status_idx,
+            format_func=lambda s: f"{s} ({hitung_progress(kat_asli, s)}%)",
+            key=f"sel_status_{widget_ns}",
+        )
+        prog_baru = hitung_progress(kat_asli, new_status)
+        st.progress(
+            prog_baru / 100.0,
+            text=f"Persentase Progress: {prog_baru}% (Status di Sheet sebelumnya: {curr_status} — {curr_prog}%)",
+        )
 
         st.markdown("---")
-        curr_spk = str(row.get("Status SPK Asuransi", "-"))
-        is_asuransi = st.checkbox("Pelanggan Asuransi", value=(curr_spk not in ["-", ""]))
+        judul_asuransi = (
+            "##### 2. Data Asuransi & Administrasi (Body Repair)"
+            if kat_asli == "Body Repair"
+            else "##### 2. Data Asuransi (Opsional)"
+        )
+        st.markdown(judul_asuransi)
+
+        has_existing_asuransi = any(
+            v != "-" for v in (curr_nama_asuransi, curr_spk, curr_or, curr_dok)
+        )
+        is_asuransi = st.checkbox(
+            "Pelanggan Asuransi",
+            value=has_existing_asuransi,
+            key=f"chk_asuransi_{widget_ns}",
+            help="Centang untuk membuka menu Nama Asuransi, Status SPK Asuransi, Status Pembayaran OR, dan Kelengkapan Dokumen Asuransi.",
+        )
 
         if is_asuransi:
+            existing_asuransi_list = []
+            if not df.empty and "Nama Asuransi" in df.columns:
+                existing_asuransi_list = sorted(
+                    {
+                        clean_cell_value(v, fallback="-")
+                        for v in df["Nama Asuransi"].dropna().tolist()
+                        if clean_cell_value(v, fallback="-") != "-"
+                    }
+                )
+            base_asr_opts = ["-"]
+            seen_asr_low = {"-"}
+            for candidate in existing_asuransi_list + DEFAULT_ASURANSI_OPTIONS:
+                c_low = candidate.strip().lower()
+                if c_low not in seen_asr_low:
+                    base_asr_opts.append(candidate)
+                    seen_asr_low.add(c_low)
+
+            asr_opts, asr_idx = build_options_and_index(
+                base_asr_opts,
+                curr_nama_asuransi,
+                insert_before="LAINNYA (Ketik Manual)",
+            )
+            picked_asuransi = st.selectbox(
+                "Nama Asuransi:",
+                asr_opts,
+                index=asr_idx,
+                key=f"sel_asr_{widget_ns}",
+            )
+            manual_asuransi = ""
+            if picked_asuransi == "LAINNYA (Ketik Manual)":
+                manual_asuransi = st.text_input(
+                    "Ketik Nama Asuransi Manual:",
+                    value="",
+                    placeholder="contoh: Asuransi Jasindo",
+                    key=f"man_asr_{widget_ns}",
+                ).strip()
+                new_nama_asuransi = manual_asuransi if manual_asuransi else "-"
+            else:
+                new_nama_asuransi = picked_asuransi
+
             c1, c2, c3 = st.columns(3)
             with c1:
-                opsi_spk = ["-", "Menunggu SPK", "SPK Turun", "Revisi SPK"]
+                spk_opts, spk_idx = build_options_and_index(OPSI_SPK_ASURANSI, curr_spk)
                 new_spk = st.selectbox(
-                    "Status SPK:",
-                    opsi_spk,
-                    index=opsi_spk.index(curr_spk) if curr_spk in opsi_spk else 0,
+                    "Status SPK Asuransi:",
+                    spk_opts,
+                    index=spk_idx,
+                    key=f"sel_spk_{widget_ns}",
                 )
             with c2:
-                curr_or = str(row.get("Status Pembayaran OR", "-"))
-                opsi_or = ["-", "Belum Bayar OR", "Sudah Bayar OR"]
+                or_opts, or_idx = build_options_and_index(OPSI_PEMBAYARAN_OR, curr_or)
                 new_or = st.selectbox(
-                    "Pembayaran OR:",
-                    opsi_or,
-                    index=opsi_or.index(curr_or) if curr_or in opsi_or else 0,
+                    "Status Pembayaran OR:",
+                    or_opts,
+                    index=or_idx,
+                    key=f"sel_or_{widget_ns}",
                 )
             with c3:
-                curr_dok = str(row.get("Kelengkapan Dokumen Asuransi", "-"))
-                opsi_dok = ["-", "Dokumen Belum Lengkap", "Dokumen Lengkap"]
+                dok_opts, dok_idx = build_options_and_index(OPSI_DOKUMEN_ASURANSI, curr_dok)
                 new_dok = st.selectbox(
-                    "Dokumen Klaim:",
-                    opsi_dok,
-                    index=opsi_dok.index(curr_dok) if curr_dok in opsi_dok else 0,
+                    "Kelengkapan Dokumen Asuransi:",
+                    dok_opts,
+                    index=dok_idx,
+                    key=f"sel_dok_{widget_ns}",
                 )
         else:
-            new_spk, new_or, new_dok = "-", "-", "-"
+            picked_asuransi = "-"
+            manual_asuransi = ""
+            new_nama_asuransi, new_spk, new_or, new_dok = "-", "-", "-", "-"
+            st.caption(
+                "Centang **Pelanggan Asuransi** di atas untuk menampilkan pilihan "
+                "Nama Asuransi, Status SPK Asuransi, Status Pembayaran OR, dan Kelengkapan Dokumen Asuransi."
+            )
 
-        st.markdown("---")
+    with st.form(f"form_update_{widget_ns}", clear_on_submit=False):
+        st.markdown("##### 3. Catatan Tambahan & Foto Progress")
+        ringkasan_asuransi = (
+            f"Asuransi: <b>{new_nama_asuransi}</b> | SPK: <b>{new_spk}</b> | "
+            f"Pembayaran OR: <b>{new_or}</b> | Dokumen: <b>{new_dok}</b>"
+            if is_asuransi
+            else "Non-Asuransi (Pribadi / Umum)"
+        )
+        st.markdown(
+            f"<div class='summary-preview-box'>"
+            f"<b>Ringkasan yang akan disimpan:</b> Status <b>{new_status}</b> ({prog_baru}%) "
+            f"&bull; {ringkasan_asuransi}"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+        new_ket = st.text_area(
+            "Catatan Tambahan:",
+            value=str(row.get("Keterangan Lanjutan", "-")),
+            key=f"ket_{widget_ns}",
+        )
+
         urls_lama = extract_photo_urls(row.get("Foto PKB", "-"))
         if urls_lama:
             st.caption("Foto Progress Sebelumnya:")
@@ -1471,12 +1882,14 @@ def execute_form_logic(selected_nopol):
             label_upload,
             type=["jpg", "jpeg", "png"],
             accept_multiple_files=True,
-            key=f"up_{selected_nopol}_{target_idx}",
+            key=f"up_{widget_ns}",
         )
 
         if st.form_submit_button("💾 SIMPAN UPDATE & KIRIM WA KE SA", use_container_width=True):
             if kat_asli == "Body Repair" and not uploaded:
                 st.error("❌ Pekerjaan Body Repair WAJIB mengunggah foto progress sebelum menyimpan update!")
+            elif is_asuransi and picked_asuransi == "LAINNYA (Ketik Manual)" and not manual_asuransi:
+                st.error("❌ Silakan ketik Nama Asuransi manual atau pilih dari daftar.")
             else:
                 ok_up = True
                 new_links = []
@@ -1501,6 +1914,7 @@ def execute_form_logic(selected_nopol):
                         "Kategori": kat_asli,
                         "Status Pekerjaan": new_status,
                         "Keterangan Lanjutan": new_ket,
+                        "Nama Asuransi": new_nama_asuransi,
                         "Status SPK Asuransi": new_spk,
                         "Status Pembayaran OR": new_or,
                         "Kelengkapan Dokumen Asuransi": new_dok,
@@ -1524,15 +1938,29 @@ def execute_form_logic(selected_nopol):
                             new_or,
                             new_dok,
                             no_pkb=no_pkb,
+                            nama_asuransi=new_nama_asuransi,
                         )
+                        for _k_del in (
+                            f"sel_status_{widget_ns}",
+                            f"chk_asuransi_{widget_ns}",
+                            f"sel_asr_{widget_ns}",
+                            f"man_asr_{widget_ns}",
+                            f"sel_spk_{widget_ns}",
+                            f"sel_or_{widget_ns}",
+                            f"sel_dok_{widget_ns}",
+                            f"ket_{widget_ns}",
+                        ):
+                            st.session_state.pop(_k_del, None)
+
                         if wa_err:
                             st.session_state["wa_errors"] = wa_err
                             st.session_state["notif_sukses"] = (
-                                f"Database {selected_nopol} diperbarui, namun notifikasi WA ke SA gagal."
+                                f"Database {selected_nopol} diperbarui ({prog_baru}%), namun notifikasi WA ke SA gagal."
                             )
                         else:
                             st.session_state["notif_sukses"] = (
-                                f"Database {selected_nopol} otomatis diperbarui & progress terkirim ke WA SA ({nama_sa})!"
+                                f"Database {selected_nopol} otomatis diperbarui ({new_status} — {prog_baru}%) & "
+                                f"progress terkirim ke WA SA ({nama_sa})!"
                             )
                         st.rerun()
                     else:
@@ -1556,9 +1984,9 @@ def render_update_form(kategori_filter):
         horizontal=True,
     )
     if metode == "Pilih dari List":
-        sel = st.selectbox("Pilih No Polisi", [""] + list_nopol)
+        sel = st.selectbox("Pilih No Polisi", [""] + list_nopol, key=f"sel_nopol_{kategori_filter}")
     else:
-        sel = st.text_input("Ketik No Polisi").strip().upper()
+        sel = st.text_input("Ketik No Polisi", key=f"txt_nopol_{kategori_filter}").strip().upper()
     execute_form_logic(sel)
 
 
@@ -1590,7 +2018,7 @@ if active_page == "semua_wip":
 
     f1, f2, f3 = st.columns([2, 1, 1])
     with f1:
-        cari = st.text_input("Cari No Polisi / Customer / No PKB:").strip().upper()
+        cari = st.text_input("Cari No Polisi / Customer / No PKB / Asuransi:").strip().upper()
     with f2:
         f_kat = st.selectbox("Filter Kategori:", ["Semua", "General Repair", "Body Repair"])
     with f3:
@@ -1615,6 +2043,7 @@ if active_page == "semua_wip":
                 df_disp["No Polisi"].astype(str).str.upper().str.contains(cari, na=False)
                 | df_disp["Nama Customer"].astype(str).str.upper().str.contains(cari, na=False)
                 | df_disp["No PKB"].astype(str).str.upper().str.contains(cari, na=False)
+                | df_disp["Nama Asuransi"].astype(str).str.upper().str.contains(cari, na=False)
             )
             df_disp = df_disp[mask]
         if f_kat != "Semua":
@@ -1622,15 +2051,7 @@ if active_page == "semua_wip":
         if f_sa != "Semua":
             df_disp = df_disp[df_disp["Nama SA"] == f_sa]
 
-    df_table = df_disp.copy()
-    if not df_table.empty and "Foto PKB" in df_table.columns:
-        def _first_thumb(val):
-            urls = extract_photo_urls(val)
-            return format_cloud_image_url(urls[0]) if urls else None
-
-        preview_series = df_table["Foto PKB"].apply(_first_thumb)
-        foto_idx = list(df_table.columns).index("Foto PKB")
-        df_table.insert(foto_idx, "Preview Foto", preview_series)
+    df_table = prepare_dashboard_df(df_disp, include_preview=True)
 
     st.dataframe(
         df_table.style.map(
@@ -1812,19 +2233,20 @@ elif active_page == "mobile":
         execute_form_logic(n_list if n_list else n_man)
 
 elif active_page == "antrean_gr":
-    df_gr = (
+    df_gr_raw = (
         df_wip[df_wip["Kategori"] == "General Repair"]
         if not df_wip.empty
-        else pd.DataFrame(columns=STANDARD_COLUMNS)
+        else pd.DataFrame(columns=list(STANDARD_COLUMNS) + ["Umur PKB (Hari)", "Progress (%)"])
     )
     g1, g2 = st.columns([3, 1])
     with g1:
-        st.metric("Total Antrean General Repair (GR)", f"{len(df_gr)} Unit")
+        st.metric("Total Antrean General Repair (GR)", f"{len(df_gr_raw)} Unit")
     with g2:
         st.markdown("<br>", unsafe_allow_html=True)
         if st.button("📝 Buka Halaman Update GR", use_container_width=True, type="primary"):
             navigate_to("update_gr")
 
+    df_gr = prepare_dashboard_df(df_gr_raw, include_preview=False)
     st.dataframe(
         df_gr.style.map(
             style_umur_pkb,
@@ -1839,19 +2261,20 @@ elif active_page == "update_gr":
     render_update_form("General Repair")
 
 elif active_page == "antrean_br":
-    df_br = (
+    df_br_raw = (
         df_wip[df_wip["Kategori"] == "Body Repair"]
         if not df_wip.empty
-        else pd.DataFrame(columns=STANDARD_COLUMNS)
+        else pd.DataFrame(columns=list(STANDARD_COLUMNS) + ["Umur PKB (Hari)", "Progress (%)"])
     )
     b1, b2 = st.columns([3, 1])
     with b1:
-        st.metric("Total Antrean Body Repair (BR)", f"{len(df_br)} Unit")
+        st.metric("Total Antrean Body Repair (BR)", f"{len(df_br_raw)} Unit")
     with b2:
         st.markdown("<br>", unsafe_allow_html=True)
         if st.button("📝 Buka Halaman Update BR", use_container_width=True, type="primary"):
             navigate_to("update_br")
 
+    df_br = prepare_dashboard_df(df_br_raw, include_preview=False)
     st.dataframe(
         df_br.style.map(
             style_umur_pkb,
@@ -1867,14 +2290,15 @@ elif active_page == "update_br":
 
 elif active_page == "riwayat_selesai":
     st.metric("Total Unit Selesai", f"{len(df_selesai)} Unit")
+    df_selesai_disp = prepare_dashboard_df(df_selesai, include_preview=False)
     st.dataframe(
-        df_selesai.style.map(
+        df_selesai_disp.style.map(
             style_umur_pkb,
-            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_selesai.columns else [],
+            subset=["Umur PKB (Hari)"] if "Umur PKB (Hari)" in df_selesai_disp.columns else [],
         ),
         use_container_width=True,
         hide_index=True,
-        column_config=get_col_configs(df_selesai),
+        column_config=get_col_configs(df_selesai_disp),
     )
 
 elif active_page == "tambah_tamu":
@@ -1983,6 +2407,7 @@ elif active_page == "tambah_tamu":
                         "Status SPK Asuransi": "-",
                         "Status Pembayaran OR": "-",
                         "Kelengkapan Dokumen Asuransi": "-",
+                        "Nama Asuransi": "-",
                     }
                     with st.spinner("Menambahkan data ke Google Sheets..."):
                         sukses, err_msg = add_row_to_sheet(new_data)
@@ -2024,6 +2449,7 @@ elif active_page == "tambah_tamu":
         "Nama SA",
         "Kategori",
         "Status Pekerjaan",
+        "Progress (%)",
         "Keterangan Lanjutan",
         "Tgl PKB",
         "Tanggal Terakhir Diupdate",
@@ -2032,4 +2458,5 @@ elif active_page == "tambah_tamu":
         df_tamu[[c for c in kolom_tampil if c in df_tamu.columns]],
         use_container_width=True,
         hide_index=True,
+        column_config=get_col_configs(df_tamu),
     )
