@@ -24,7 +24,7 @@ except ImportError:
 SPREADSHEET_ID = "1SJCyPYrFiWSH1IPAD1wNpt1Sv-5UT4d3UneFaq-2HSI"
 
 DEFAULT_APPS_SCRIPT_URL = (
-    "https://script.google.com/macros/s/AKfycbzBqJ3W1dHMu4QBTVhEmvdqRtUbt8V-o2Fsfjespi4GOMGOX2HfROi4QVJal6xmObEg/exec"
+    "https://script.google.com/macros/s/AKfycbwpD8dwn6kgIRBhgXAgwoSy0qT7aU7sG_LmDVhJ9eK2QHZNiHILRcM1z5U1i4pYM0OG/exec"
 )
 
 # Kredensial Cloudinary (dapat juga diubah melalui menu Diagnostik Aplikasi)
